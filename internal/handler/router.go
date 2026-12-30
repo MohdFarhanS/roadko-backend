@@ -23,6 +23,9 @@ type RouterDeps struct {
 	AuthService        *service.AuthService
 	WorkspaceService   *service.WorkspaceService
 	PostService        *service.PostService
+	UploadService      *service.UploadService
+	UnsubscribeService *service.UnsubscribeService
+	LocalUploadsDir    string
 	MagicLinkLimiter   *appmw.RateLimiter
 	PublicLimiter      *appmw.RateLimiter
 	AuthLimiter        *appmw.RateLimiter
@@ -62,6 +65,15 @@ func NewRouter(deps RouterDeps) chi.Router {
 
 	healthHandler := NewHealthHandler(deps.DB)
 
+	if deps.LocalUploadsDir != "" {
+		fileServer := http.StripPrefix("/uploads/", http.FileServer(http.Dir(deps.LocalUploadsDir)))
+		r.Get("/uploads/*", func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'")
+			fileServer.ServeHTTP(w, req)
+		})
+	}
+
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", healthHandler.Health)
 
@@ -76,7 +88,7 @@ func NewRouter(deps RouterDeps) chi.Router {
 			r.With(appmw.RequireAuth(deps.Tokens), authLimiter.UserOrIPMiddleware()).Get("/me", authHandler.Me)
 		}
 
-		if deps.WorkspaceService != nil || deps.PostService != nil {
+		if deps.WorkspaceService != nil || deps.PostService != nil || deps.UnsubscribeService != nil {
 			r.Route("/public", func(r chi.Router) {
 				r.Use(publicLimiter.Middleware())
 				r.Use(appmw.OptionalAuth(deps.Tokens))
@@ -91,8 +103,14 @@ func NewRouter(deps RouterDeps) chi.Router {
 					r.Get("/workspaces/{slug}/posts/similar", postHandler.FindSimilar)
 					r.Get("/workspaces/{slug}/posts/{postSlug}", postHandler.GetPublicDetail)
 				}
+				if deps.UnsubscribeService != nil {
+					unsubHandler := NewUnsubscribeHandler(deps.UnsubscribeService, deps.Logger)
+					r.Get("/unsubscribe", unsubHandler.Unsubscribe)
+				}
 			})
+		}
 
+		if deps.WorkspaceService != nil || deps.PostService != nil || deps.UploadService != nil {
 			r.Group(func(r chi.Router) {
 				r.Use(appmw.RequireAuth(deps.Tokens))
 				r.Use(authLimiter.UserOrIPMiddleware())
@@ -112,6 +130,10 @@ func NewRouter(deps RouterDeps) chi.Router {
 						r.Post("/boards", boardHandler.Create)
 						r.Patch("/boards/{bid}", boardHandler.Update)
 						r.Delete("/boards/{bid}", boardHandler.Delete)
+					}
+					if deps.UploadService != nil {
+						uploadHandler := NewUploadHandler(deps.UploadService, deps.Logger)
+						r.Post("/uploads", uploadHandler.Upload)
 					}
 					if deps.PostService != nil {
 						postHandler := NewPostHandler(deps.PostService, deps.Logger)

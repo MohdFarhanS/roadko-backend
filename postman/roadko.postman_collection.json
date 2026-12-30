@@ -1,58 +1,16 @@
 {
   "info": {
     "name": "RoadKo API v1",
-    "description": "Official Postman collection for RoadKo Backend REST API (/api/v1).",
+    "description": "Official Postman collection for RoadKo Backend REST API (/api/v1). Run folder 01 manually once to get access_token, then run folder 02 via Postman Collection Runner for a full automated green E2E smoke test, and use folder 03 for manual file upload / unsubscribe / Google OAuth checks.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "System",
+      "name": "01. Setup Auth (Manual 1x)",
+      "description": "Jalankan 2 langkah ini secara manual sekali (JWT berlaku 7 hari): (1) Request Magic Link -> salin nilai token dari log terminal Go 'dev_mailer_magic_link' ke environment variable magic_token, lalu (2) Verify Magic Link -> access_token tersimpan otomatis.",
       "item": [
         {
-          "name": "Health Check",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Health payload reports database up', function () {",
-                  "    const json = pm.response.json();",
-                  "    pm.expect(json).to.have.property('data');",
-                  "    pm.expect(json.data.status).to.eql('ok');",
-                  "    pm.expect(json.data.database).to.eql('up');",
-                  "    pm.expect(json.data.timestamp).to.be.a('string').and.not.empty;",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/v1/health",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "health"]
-            },
-            "description": "Verifies Go API server readiness and PostgreSQL 16 connectivity."
-          }
-        }
-      ]
-    },
-    {
-      "name": "Auth",
-      "item": [
-        {
-          "name": "Request Magic Link",
+          "name": "1. Request Magic Link",
           "event": [
             {
               "listen": "test",
@@ -86,11 +44,11 @@
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "auth", "magic-link"]
             },
-            "description": "Generates a 15-minute single-use magic link token (rate-limited 5 req/min/IP). In local dev without RESEND_API_KEY, inspect the Go server stdout logs for login_url."
+            "description": "Generates a 15-minute single-use magic link token (rate-limited 5 req/min/IP). Copy the token query param from the Go server stdout log (login_url) into the environment variable magic_token."
           }
         },
         {
-          "name": "Verify Magic Link",
+          "name": "2. Verify Magic Link",
           "event": [
             {
               "listen": "test",
@@ -101,9 +59,10 @@
                   "    pm.response.to.have.status(200);",
                   "});",
                   "const json = pm.response.json();",
-                  "if (json && json.data && json.data.access_token) {",
+                  "pm.test('Returns access_token and saves to environment', function () {",
+                  "    pm.expect(json.data.access_token).to.be.a('string').and.not.empty;",
                   "    pm.environment.set('access_token', json.data.access_token);",
-                  "}"
+                  "});"
                 ]
               }
             }
@@ -123,31 +82,50 @@
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "auth", "verify"]
             },
-            "description": "Consumes a single-use magic link token and returns a 7-day Bearer JWT session."
+            "description": "Consumes a single-use magic link token and saves the 7-day Bearer JWT into environment variable access_token."
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "02. Automated E2E Smoke (Siap Run Folder)",
+      "description": "Setelah access_token terisi dari folder 01, klik kanan folder ini -> Run folder. Seluruh 25 request disusun berurutan dengan test assertions lengkap untuk database bersih (fresh).",
+      "item": [
         {
-          "name": "Google OAuth Sign-In",
+          "name": "01. Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Health payload reports database up', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.status).to.eql('ok');",
+                  "    pm.expect(json.data.database).to.eql('up');",
+                  "    pm.expect(json.data.timestamp).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
               { "key": "Accept", "value": "application/json" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"id_token\": \"<google-oauth-id-token>\"\n}"
-            },
             "url": {
-              "raw": "{{base_url}}/api/v1/auth/google",
+              "raw": "{{base_url}}/api/v1/health",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "auth", "google"]
-            },
-            "description": "Verifies a Google OAuth RS256 ID token against Google JWKS and GOOGLE_CLIENT_ID, upserts the user, and returns a Bearer JWT."
+              "path": ["api", "v1", "health"]
+            }
           }
         },
         {
-          "name": "Get Current User (/me)",
+          "name": "02. Get Current User (/me)",
           "event": [
             {
               "listen": "test",
@@ -178,14 +156,9 @@
               "path": ["api", "v1", "me"]
             }
           }
-        }
-      ]
-    },
-    {
-      "name": "Workspaces & Boards",
-      "item": [
+        },
         {
-          "name": "Create Workspace",
+          "name": "03. Create Workspace",
           "event": [
             {
               "listen": "test",
@@ -196,15 +169,13 @@
                   "    pm.response.to.have.status(201);",
                   "});",
                   "const json = pm.response.json();",
-                  "if (json && json.data && json.data.workspace) {",
+                  "pm.test('Auto-creates 2 default boards and saves IDs', function () {",
+                  "    pm.expect(json.data.workspace.id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.data.boards).to.have.lengthOf(2);",
                   "    pm.environment.set('workspace_id', json.data.workspace.id);",
                   "    pm.environment.set('workspace_slug', json.data.workspace.slug);",
-                  "    if (json.data.boards && json.data.boards.length > 0) {",
-                  "        pm.environment.set('board_id', json.data.boards[0].id);",
-                  "    }",
-                  "}",
-                  "pm.test('Auto-creates 2 default boards', function () {",
-                  "    pm.expect(json.data.boards).to.have.lengthOf(2);",
+                  "    pm.environment.set('board_id', json.data.boards[0].id);",
+                  "    pm.environment.set('second_board_id', json.data.boards[1].id);",
                   "});"
                 ]
               }
@@ -229,7 +200,24 @@
           }
         },
         {
-          "name": "Get Workspace Detail",
+          "name": "04. Get Workspace Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns workspace details', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.workspace.slug).to.eql(pm.environment.get('workspace_slug'));",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -244,7 +232,25 @@
           }
         },
         {
-          "name": "Update Workspace",
+          "name": "05. Update Workspace",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Updated name and locale_default', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.name).to.eql('Acme Product Portal');",
+                  "    pm.expect(json.data.locale_default).to.eql('id');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
             "header": [
@@ -264,7 +270,24 @@
           }
         },
         {
-          "name": "List Workspace Boards (Admin)",
+          "name": "06. List Workspace Boards (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns 2 boards', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data).to.have.lengthOf(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -279,7 +302,24 @@
           }
         },
         {
-          "name": "List Public Boards",
+          "name": "07. List Public Boards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns public boards array', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data).to.be.an('array').and.have.lengthOf(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -293,7 +333,24 @@
           }
         },
         {
-          "name": "Create Board",
+          "name": "08. Create 3rd Board (Free Limit -> 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Free plan blocks 3rd board with 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Returns plan_limit_exceeded error code', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error.code).to.eql('plan_limit_exceeded');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -303,18 +360,34 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Integrations\",\n  \"description\": \"Third-party connectors and webhook ideas\",\n  \"is_public\": true\n}"
+              "raw": "{\n  \"name\": \"Integrations\",\n  \"description\": \"Should be rejected while Free plan already has 2 boards\",\n  \"is_public\": true\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/boards",
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "workspaces", "{{workspace_id}}", "boards"]
-            },
-            "description": "Free workspaces are capped at 2 boards (returns 403 plan_limit_exceeded on 3rd board unless upgraded or an existing board is deleted)."
+            }
           }
         },
         {
-          "name": "Update Board",
+          "name": "09. Update Board",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Board name updated', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.name).to.eql('Feature Ideas');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
             "header": [
@@ -334,26 +407,34 @@
           }
         },
         {
-          "name": "Delete Board",
+          "name": "10. Delete Secondary Board (Free Up 1 Slot)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "DELETE",
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/boards/{{board_id}}",
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/boards/{{second_board_id}}",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "boards", "{{board_id}}"]
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "boards", "{{second_board_id}}"]
             }
           }
-        }
-      ]
-    },
-    {
-      "name": "Posts, Voting & Comments",
-      "item": [
+        },
         {
-          "name": "Create Post",
+          "name": "11. Create Board (Within Free Limit -> 201)",
           "event": [
             {
               "listen": "test",
@@ -364,14 +445,50 @@
                   "    pm.response.to.have.status(201);",
                   "});",
                   "const json = pm.response.json();",
-                  "if (json && json.data) {",
+                  "pm.test('Creates board and saves second_board_id', function () {",
+                  "    pm.expect(json.data.name).to.eql('Integrations');",
+                  "    pm.environment.set('second_board_id', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Integrations\",\n  \"description\": \"Third-party connectors and webhook ideas\",\n  \"is_public\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/boards",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "boards"]
+            }
+          }
+        },
+        {
+          "name": "12. Create Post",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Author auto-upvoted and saves post_id', function () {",
+                  "    pm.expect(json.data.vote_count).to.eql(1);",
+                  "    pm.expect(json.data.viewer_voted).to.eql(true);",
                   "    pm.environment.set('post_id', json.data.id);",
                   "    pm.environment.set('post_slug', json.data.slug);",
-                  "    pm.test('Author auto-upvoted', function () {",
-                  "        pm.expect(json.data.vote_count).to.eql(1);",
-                  "        pm.expect(json.data.viewer_voted).to.eql(true);",
-                  "    });",
-                  "}"
+                  "});"
                 ]
               }
             }
@@ -395,7 +512,7 @@
           }
         },
         {
-          "name": "Create Duplicate Post (For Merge Test)",
+          "name": "13. Create Duplicate Post (For Merge Test)",
           "event": [
             {
               "listen": "test",
@@ -406,9 +523,7 @@
                   "    pm.response.to.have.status(201);",
                   "});",
                   "const json = pm.response.json();",
-                  "if (json && json.data) {",
-                  "    pm.environment.set('duplicate_post_id', json.data.id);",
-                  "}"
+                  "pm.environment.set('duplicate_post_id', json.data.id);"
                 ]
               }
             }
@@ -432,7 +547,24 @@
           }
         },
         {
-          "name": "List Public Posts",
+          "name": "14. List Public Posts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns created public posts', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.length).to.be.at.least(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -446,12 +578,28 @@
                 { "key": "sort", "value": "-votes" },
                 { "key": "limit", "value": "20" }
               ]
-            },
-            "description": "Supports optional query params: board, status, sort (-votes, -created_at, trending), q, limit, cursor. Pass Authorization Bearer header optionally to populate viewer_voted."
+            }
           }
         },
         {
-          "name": "Find Similar Posts (pg_trgm)",
+          "name": "15. Find Similar Posts (pg_trgm)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Finds fuzzy dark mode match via pg_trgm', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.length).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -464,12 +612,30 @@
               "query": [
                 { "key": "q", "value": "dark mdoe" }
               ]
-            },
-            "description": "Returns up to 3 similar public posts via PostgreSQL pg_trgm when query has at least 4 characters."
+            }
           }
         },
         {
-          "name": "Get Public Post Detail",
+          "name": "16. Get Public Post Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns post, attachments, and comments', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.post.id).to.eql(pm.environment.get('post_id'));",
+                  "    pm.expect(json.data.attachments).to.be.an('array');",
+                  "    pm.expect(json.data.comments).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -483,7 +649,20 @@
           }
         },
         {
-          "name": "List Admin Posts",
+          "name": "17. List Admin Posts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -502,7 +681,20 @@
           }
         },
         {
-          "name": "Get Admin Post Detail",
+          "name": "18. Get Admin Post Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -517,7 +709,25 @@
           }
         },
         {
-          "name": "Upvote Post (Idempotent)",
+          "name": "19. Upvote Post (Idempotent)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Idempotent upvote keeps vote_count = 1', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.vote_count).to.eql(1);",
+                  "    pm.expect(json.data.viewer_voted).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PUT",
             "header": [
@@ -532,7 +742,20 @@
           }
         },
         {
-          "name": "Unvote Post (Idempotent)",
+          "name": "20. Unvote Post (Idempotent)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "DELETE",
             "header": [
@@ -546,7 +769,57 @@
           }
         },
         {
-          "name": "Add Public Comment",
+          "name": "21. Re-Upvote Post (Keep Voter Active For Status Email)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Vote restored to 1', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.vote_count).to.eql(1);",
+                  "    pm.expect(json.data.viewer_voted).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}/vote",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}", "vote"]
+            }
+          }
+        },
+        {
+          "name": "22. Add Public Comment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Public comment created', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.is_internal).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -566,7 +839,24 @@
           }
         },
         {
-          "name": "Add Internal Admin Note",
+          "name": "23. Add Internal Admin Note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Internal admin note created', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.is_internal).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -586,7 +876,25 @@
           }
         },
         {
-          "name": "Update Post (Admin Status / GitHub URL / Hide)",
+          "name": "24. Update Post (Status -> planned, Enqueues Worker Job)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Status updated to planned with github_url', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.status).to.eql('planned');",
+                  "    pm.expect(json.data.github_url).to.eql('https://github.com/roadko/roadko-backend/issues/12');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
             "header": [
@@ -603,11 +911,29 @@
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}"]
             },
-            "description": "Admin-only update. Changing status to planned or shipped atomically enqueues a voter notification job in background_jobs."
+            "description": "Admin-only update. Changing status to planned or shipped atomically enqueues a voter notification job in background_jobs (check Go stdout log within 3s for dev_mailer_post_status_update and unsubscribe_url)."
           }
         },
         {
-          "name": "Merge Duplicate Post (Admin)",
+          "name": "25. Merge Duplicate Post (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Duplicate merged into target post without duplicating voter', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.target_post.id).to.eql(pm.environment.get('post_id'));",
+                  "    pm.expect(json.data.merged_post_id).to.eql(pm.environment.get('duplicate_post_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -627,16 +953,217 @@
           }
         },
         {
-          "name": "Delete Post (Admin)",
+          "name": "26. Create Spam Post (For Delete Test)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.environment.set('spam_post_id', json.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"board_id\": \"{{board_id}}\",\n  \"title\": \"Temporary Spam Post\",\n  \"description\": \"Created only to verify admin DELETE while keeping main post_id alive.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts"]
+            }
+          }
+        },
+        {
+          "name": "27. Delete Spam Post (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "DELETE",
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
             "url": {
-              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}",
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{spam_post_id}}",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}"]
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{spam_post_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Manual Upload, Unsubscribe & OAuth",
+      "description": "Request yang membutuhkan input eksternal (file gambar lokal, token unsubscribe dari log worker, atau Google ID token asli). Jalankan satu per satu setelah folder 02 selesai.",
+      "item": [
+        {
+          "name": "Upload Post Attachment (Image <= 5 MB)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns uploaded attachment metadata', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.public_url).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.data.content_type).to.match(/^image\\/(jpeg|png|webp|gif)$/);",
+                  "    pm.expect(json.data.size_bytes).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "post_id",
+                  "value": "{{post_id}}",
+                  "type": "text",
+                  "description": "UUID of the active post from folder 02 (Free max 2/post, Pro/Growth max 5/post)."
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Select a JPEG, PNG, WebP, or GIF image (<= 5 MB)."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/uploads",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "uploads"]
+            }
+          }
+        },
+        {
+          "name": "Upload Admin Standalone Image (Cover / Logo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Select a JPEG, PNG, WebP, or GIF image (<= 5 MB). Admin-only when post_id is omitted."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/uploads",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "uploads"]
+            }
+          }
+        },
+        {
+          "name": "Unsubscribe from Email Notifications (Public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Confirms unsubscribed state', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.unsubscribed).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/unsubscribe?token={{unsubscribe_token}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "unsubscribe"],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{unsubscribe_token}}",
+                  "description": "Copy the token query param from the Go server stdout log (dev_mailer_post_status_update -> unsubscribe_url) triggered by request 24 in folder 02."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Google OAuth Sign-In (Optional Real ID Token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_token\": \"<google-oauth-id-token>\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/google",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "auth", "google"]
             }
           }
         }

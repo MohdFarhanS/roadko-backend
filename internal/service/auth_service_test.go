@@ -111,6 +111,10 @@ func (m *memMailer) SendMagicLink(_ context.Context, msg mailer.MagicLinkEmail) 
 	return nil
 }
 
+func (m *memMailer) SendPostStatusUpdate(_ context.Context, _ mailer.PostStatusEmail) error {
+	return nil
+}
+
 type stubGoogleVerifier struct {
 	identity auth.GoogleIdentity
 	err      error

@@ -109,3 +109,25 @@ type PostRepository interface {
 type CommentRepository interface {
 	Create(ctx context.Context, comment domain.Comment, isAdmin bool) (domain.CommentItem, error)
 }
+
+// AttachmentRepository manages tenant-scoped post attachments with plan limit enforcement.
+type AttachmentRepository interface {
+	VerifyCanAttach(ctx context.Context, workspaceID, postID, userID uuid.UUID, isAdmin bool) error
+	CreateWithPlanCheck(ctx context.Context, attachment domain.PostAttachment, userID uuid.UUID, isAdmin bool) (domain.PostAttachment, error)
+}
+
+// EmailUnsubscribeRepository manages per-workspace voter email opt-outs.
+type EmailUnsubscribeRepository interface {
+	Unsubscribe(ctx context.Context, workspaceID, userID uuid.UUID) (domain.UnsubscribeResult, error)
+	IsUnsubscribed(ctx context.Context, workspaceID, userID uuid.UUID) (bool, error)
+}
+
+// JobRepository manages PostgreSQL SKIP LOCKED background jobs and notification recipient lookups.
+type JobRepository interface {
+	ClaimNext(ctx context.Context, maxAttempts int, visibilityTimeout time.Duration) (domain.BackgroundJob, error)
+	MarkDone(ctx context.Context, jobID int64) error
+	Reschedule(ctx context.Context, jobID int64, payload []byte, retryDelay time.Duration, lastError string) error
+	MarkFailed(ctx context.Context, jobID int64, payload []byte, lastError string) error
+	GetPostNotificationContext(ctx context.Context, workspaceID, postID uuid.UUID) (domain.PostNotificationContext, error)
+	ListEligibleVoters(ctx context.Context, workspaceID, postID uuid.UUID) ([]domain.NotificationRecipient, error)
+}

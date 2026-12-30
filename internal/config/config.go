@@ -35,9 +35,30 @@ type Config struct {
 	SessionTTL     time.Duration
 	MagicLinkTTL   time.Duration
 	AppBaseURL     string
+	APIBaseURL     string
 	GoogleClientID string
 	ResendAPIKey   string
 	EmailFrom      string
+
+	R2AccountID       string
+	R2AccessKeyID     string
+	R2SecretAccessKey string
+	R2BucketName      string
+	R2PublicBaseURL   string
+	LocalUploadDir    string
+
+	WorkerEnabled      bool
+	WorkerPollInterval time.Duration
+	WorkerConcurrency  int
+}
+
+// R2Configured returns true when all Cloudflare R2 S3 credentials and public URL are configured.
+func (c Config) R2Configured() bool {
+	return c.R2AccountID != "" &&
+		c.R2AccessKeyID != "" &&
+		c.R2SecretAccessKey != "" &&
+		c.R2BucketName != "" &&
+		c.R2PublicBaseURL != ""
 }
 
 // Load reads configuration from environment variables (and .env in non-production environments).
@@ -82,10 +103,25 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	appBaseURL := strings.TrimRight(getOrDefault("APP_BASE_URL", "http://localhost:3000"), "/")
+	port := getOrDefault("PORT", "8080")
+	apiBaseURL := strings.TrimRight(getOrDefault("API_BASE_URL", "http://localhost:"+port), "/")
+
+	workerEnabled, err := strconv.ParseBool(getOrDefault("WORKER_ENABLED", "true"))
+	if err != nil {
+		return Config{}, fmt.Errorf("config: invalid WORKER_ENABLED: %w", err)
+	}
+	workerPollInterval, err := time.ParseDuration(getOrDefault("WORKER_POLL_INTERVAL", "3s"))
+	if err != nil {
+		return Config{}, fmt.Errorf("config: invalid WORKER_POLL_INTERVAL: %w", err)
+	}
+	workerConcurrency, err := strconv.Atoi(getOrDefault("WORKER_CONCURRENCY", "2"))
+	if err != nil {
+		return Config{}, fmt.Errorf("config: invalid WORKER_CONCURRENCY: %w", err)
+	}
 
 	cfg := Config{
 		AppEnv:             appEnv,
-		Port:               getOrDefault("PORT", "8080"),
+		Port:               port,
 		DatabaseURL:        getOrDefault("DATABASE_URL", ""),
 		DBMaxConns:         maxConns,
 		DBMinConns:         minConns,
@@ -99,9 +135,21 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SessionTTL:     defaultSessionTTL,
 		MagicLinkTTL:   defaultMagicLinkTTL,
 		AppBaseURL:     appBaseURL,
+		APIBaseURL:     apiBaseURL,
 		GoogleClientID: getOrDefault("GOOGLE_CLIENT_ID", ""),
 		ResendAPIKey:   getOrDefault("RESEND_API_KEY", ""),
 		EmailFrom:      getOrDefault("EMAIL_FROM", "RoadKo <noreply@roadko.com>"),
+
+		R2AccountID:       getOrDefault("R2_ACCOUNT_ID", ""),
+		R2AccessKeyID:     getOrDefault("R2_ACCESS_KEY_ID", ""),
+		R2SecretAccessKey: getOrDefault("R2_SECRET_ACCESS_KEY", ""),
+		R2BucketName:      getOrDefault("R2_BUCKET_NAME", "roadko-media"),
+		R2PublicBaseURL:   strings.TrimRight(getOrDefault("R2_PUBLIC_BASE_URL", ""), "/"),
+		LocalUploadDir:    getOrDefault("LOCAL_UPLOAD_DIR", "./tmp/uploads"),
+
+		WorkerEnabled:      workerEnabled,
+		WorkerPollInterval: workerPollInterval,
+		WorkerConcurrency:  workerConcurrency,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -134,6 +182,26 @@ func (c Config) Validate() error {
 	parsedBaseURL, err := url.Parse(c.AppBaseURL)
 	if err != nil || (parsedBaseURL.Scheme != "http" && parsedBaseURL.Scheme != "https") || parsedBaseURL.Host == "" {
 		return fmt.Errorf("config: APP_BASE_URL must be a valid http/https URL, got %q", c.AppBaseURL)
+	}
+	parsedAPIURL, err := url.Parse(c.APIBaseURL)
+	if err != nil || (parsedAPIURL.Scheme != "http" && parsedAPIURL.Scheme != "https") || parsedAPIURL.Host == "" {
+		return fmt.Errorf("config: API_BASE_URL must be a valid http/https URL, got %q", c.APIBaseURL)
+	}
+	if c.R2PublicBaseURL != "" {
+		parsedR2URL, err := url.Parse(c.R2PublicBaseURL)
+		if err != nil || (parsedR2URL.Scheme != "http" && parsedR2URL.Scheme != "https") || parsedR2URL.Host == "" {
+			return fmt.Errorf("config: R2_PUBLIC_BASE_URL must be a valid http/https URL, got %q", c.R2PublicBaseURL)
+		}
+	}
+	r2AnyCred := c.R2AccountID != "" || c.R2AccessKeyID != "" || c.R2SecretAccessKey != ""
+	if r2AnyCred && !c.R2Configured() {
+		return fmt.Errorf("config: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, and R2_PUBLIC_BASE_URL must all be set together")
+	}
+	if c.WorkerPollInterval < 100*time.Millisecond {
+		return fmt.Errorf("config: WORKER_POLL_INTERVAL must be >= 100ms, got %s", c.WorkerPollInterval)
+	}
+	if c.WorkerConcurrency < 1 || c.WorkerConcurrency > 16 {
+		return fmt.Errorf("config: WORKER_CONCURRENCY must be between 1 and 16, got %d", c.WorkerConcurrency)
 	}
 	return nil
 }

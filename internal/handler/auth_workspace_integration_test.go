@@ -37,6 +37,10 @@ func (m *captureMailer) SendMagicLink(_ context.Context, msg mailer.MagicLinkEma
 	return nil
 }
 
+func (m *captureMailer) SendPostStatusUpdate(_ context.Context, _ mailer.PostStatusEmail) error {
+	return nil
+}
+
 func (m *captureMailer) lastToken(t *testing.T) string {
 	t.Helper()
 	m.mu.Lock()

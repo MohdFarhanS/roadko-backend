@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 	"github.com/roadko/roadko-backend/internal/migrate"
 	"github.com/roadko/roadko-backend/internal/repository/postgres"
 	"github.com/roadko/roadko-backend/internal/service"
+	"github.com/roadko/roadko-backend/internal/storage"
+	"github.com/roadko/roadko-backend/internal/worker"
 	"github.com/roadko/roadko-backend/migrations"
 )
 
@@ -65,6 +68,37 @@ func main() {
 	boardRepo := postgres.NewBoardRepo(db.Pool())
 	postRepo := postgres.NewPostRepo(db.Pool())
 	commentRepo := postgres.NewCommentRepo(db.Pool())
+	attachmentRepo := postgres.NewAttachmentRepo(db.Pool())
+	jobRepo := postgres.NewJobRepo(db.Pool())
+
+	var objectStore storage.ObjectStore
+	var localUploadsDir string
+	if cfg.R2Configured() {
+		r2Store, err := storage.NewR2Store(ctx, storage.R2Config{
+			AccountID:       cfg.R2AccountID,
+			AccessKeyID:     cfg.R2AccessKeyID,
+			SecretAccessKey: cfg.R2SecretAccessKey,
+			BucketName:      cfg.R2BucketName,
+			PublicBaseURL:   cfg.R2PublicBaseURL,
+		})
+		if err != nil {
+			logger.Error("failed to initialize Cloudflare R2 store", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		objectStore = r2Store
+		logger.Info("media storage driver initialized", slog.String("driver", "cloudflare_r2"), slog.String("bucket", cfg.R2BucketName))
+	} else {
+		localStore, err := storage.NewLocalStore(cfg.LocalUploadDir, cfg.APIBaseURL+"/uploads")
+		if err != nil {
+			logger.Error("failed to initialize local upload store", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		objectStore = localStore
+		if cfg.AppEnv != "production" {
+			localUploadsDir = localStore.BaseDir()
+		}
+		logger.Info("media storage driver initialized", slog.String("driver", "local_disk"), slog.String("dir", localStore.BaseDir()))
+	}
 
 	emailDriver := mailer.New(cfg.ResendAPIKey, cfg.EmailFrom, cfg.AppEnv, logger)
 	googleVerifier := auth.NewHTTPGoogleVerifier(cfg.GoogleClientID, nil)
@@ -81,6 +115,8 @@ func main() {
 	})
 	workspaceService := service.NewWorkspaceService(workspaceRepo, boardRepo)
 	postService := service.NewPostService(workspaceRepo, postRepo, commentRepo)
+	uploadService := service.NewUploadService(workspaceRepo, attachmentRepo, objectStore)
+	unsubscribeService := service.NewUnsubscribeService(tokenManager, jobRepo)
 
 	router := handler.NewRouter(handler.RouterDeps{
 		Logger:             logger,
@@ -90,7 +126,29 @@ func main() {
 		AuthService:        authService,
 		WorkspaceService:   workspaceService,
 		PostService:        postService,
+		UploadService:      uploadService,
+		UnsubscribeService: unsubscribeService,
+		LocalUploadsDir:    localUploadsDir,
 	})
+
+	var workerWG sync.WaitGroup
+	if cfg.WorkerEnabled {
+		emailWorker := worker.New(worker.Options{
+			Jobs:         jobRepo,
+			Mailer:       emailDriver,
+			Tokens:       tokenManager,
+			AppBaseURL:   cfg.AppBaseURL,
+			APIBaseURL:   cfg.APIBaseURL,
+			Logger:       logger,
+			PollInterval: cfg.WorkerPollInterval,
+			Concurrency:  cfg.WorkerConcurrency,
+		})
+		workerWG.Add(1)
+		go func() {
+			defer workerWG.Done()
+			emailWorker.Run(ctx)
+		}()
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -117,6 +175,8 @@ func main() {
 		logger.Info("shutdown signal received")
 	case err := <-errCh:
 		logger.Error("server error", slog.String("error", err.Error()))
+		stop()
+		workerWG.Wait()
 		os.Exit(1)
 	}
 
@@ -124,8 +184,10 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", slog.String("error", err.Error()))
+		workerWG.Wait()
 		os.Exit(1)
 	}
+	workerWG.Wait()
 	logger.Info("RoadKo API server stopped cleanly")
 }
 

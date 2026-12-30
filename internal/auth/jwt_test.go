@@ -102,3 +102,55 @@ func TestMagicTokenGenerationAndHash(t *testing.T) {
 		t.Fatalf("unexpected token hash: %q", h1)
 	}
 }
+
+func TestTokenManager_UnsubscribeTokenDomainSeparation(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	mgr, err := auth.NewTokenManager(testSecret, 7*24*time.Hour)
+	if err != nil {
+		t.Fatalf("NewTokenManager: %v", err)
+	}
+	mgr.WithClock(func() time.Time { return now })
+
+	wsID := uuid.New()
+	userID := uuid.New()
+
+	unsubTok, err := mgr.IssueUnsubscribeToken(wsID, userID)
+	if err != nil {
+		t.Fatalf("IssueUnsubscribeToken: %v", err)
+	}
+
+	claims, err := mgr.VerifyUnsubscribeToken(unsubTok)
+	if err != nil {
+		t.Fatalf("VerifyUnsubscribeToken: %v", err)
+	}
+	if claims.WorkspaceID != wsID || claims.UserID != userID {
+		t.Fatalf("unexpected claims: %+v", claims)
+	}
+
+	// Unsubscribe token MUST NOT be accepted as a session JWT.
+	if _, err := mgr.Verify(unsubTok); !errors.Is(err, domain.ErrInvalidToken) {
+		t.Fatalf("expected unsubscribe token to fail session Verify, got %v", err)
+	}
+
+	// Session JWT MUST NOT be accepted as an unsubscribe token.
+	sessionTok, _, err := mgr.Issue(userID, "voter@example.com")
+	if err != nil {
+		t.Fatalf("Issue session: %v", err)
+	}
+	if _, err := mgr.VerifyUnsubscribeToken(sessionTok); !errors.Is(err, domain.ErrInvalidToken) {
+		t.Fatalf("expected session token to fail VerifyUnsubscribeToken, got %v", err)
+	}
+
+	// Tampered signature must fail.
+	parts := strings.Split(unsubTok, ".")
+	tampered := parts[0] + "." + parts[1] + "." + parts[2][:len(parts[2])-2] + "ZZ"
+	if _, err := mgr.VerifyUnsubscribeToken(tampered); !errors.Is(err, domain.ErrInvalidToken) {
+		t.Fatalf("expected ErrInvalidToken for tampered unsubscribe token, got %v", err)
+	}
+
+	// Expired after 90 days must fail.
+	mgr.WithClock(func() time.Time { return now.Add(91 * 24 * time.Hour) })
+	if _, err := mgr.VerifyUnsubscribeToken(unsubTok); !errors.Is(err, domain.ErrInvalidToken) {
+		t.Fatalf("expected ErrInvalidToken for expired unsubscribe token, got %v", err)
+	}
+}

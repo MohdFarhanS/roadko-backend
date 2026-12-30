@@ -18,10 +18,30 @@ import (
 )
 
 const (
-	jwtIssuer    = "roadko"
-	jwtAlgHS256  = "HS256"
-	jwtClockSkew = 1 * time.Minute
+	jwtIssuer          = "roadko"
+	jwtAlgHS256        = "HS256"
+	jwtClockSkew       = 1 * time.Minute
+	unsubscribeTyp     = "ROADKO-UNSUB"
+	unsubscribePurpose = "email_unsubscribe"
+	unsubscribeTTL     = 90 * 24 * time.Hour
 )
+
+// UnsubscribeClaims identifies the workspace and user authorized to opt out of status emails.
+type UnsubscribeClaims struct {
+	WorkspaceID uuid.UUID
+	UserID      uuid.UUID
+	Issued      time.Time
+	Expiry      time.Time
+}
+
+type unsubscribePayload struct {
+	Wid     string `json:"wid"`
+	Sub     string `json:"sub"`
+	Purpose string `json:"purpose"`
+	Iss     string `json:"iss"`
+	Iat     int64  `json:"iat"`
+	Exp     int64  `json:"exp"`
+}
 
 // Claims represents the authenticated RoadKo user session embedded inside a signed JWT.
 type Claims struct {
@@ -174,6 +194,102 @@ func (m *TokenManager) Verify(token string) (Claims, error) {
 		Issuer: payload.Iss,
 		Issued: iat,
 		Expiry: exp,
+	}, nil
+}
+
+// IssueUnsubscribeToken mints a domain-separated HS256 token authorizing one voter to unsubscribe from a workspace.
+func (m *TokenManager) IssueUnsubscribeToken(workspaceID, userID uuid.UUID) (string, error) {
+	if workspaceID == uuid.Nil || userID == uuid.Nil {
+		return "", errors.New("auth: workspace id and user id are required")
+	}
+	issuedAt := m.now().UTC()
+	expiresAt := issuedAt.Add(unsubscribeTTL)
+
+	headerBytes, err := json.Marshal(jwtHeader{Alg: jwtAlgHS256, Typ: unsubscribeTyp})
+	if err != nil {
+		return "", fmt.Errorf("auth: marshal unsubscribe header: %w", err)
+	}
+	payloadBytes, err := json.Marshal(unsubscribePayload{
+		Wid:     workspaceID.String(),
+		Sub:     userID.String(),
+		Purpose: unsubscribePurpose,
+		Iss:     jwtIssuer,
+		Iat:     issuedAt.Unix(),
+		Exp:     expiresAt.Unix(),
+	})
+	if err != nil {
+		return "", fmt.Errorf("auth: marshal unsubscribe payload: %w", err)
+	}
+
+	enc := base64.RawURLEncoding
+	signingInput := enc.EncodeToString(headerBytes) + "." + enc.EncodeToString(payloadBytes)
+	sig := m.sign([]byte(signingInput))
+	return signingInput + "." + enc.EncodeToString(sig), nil
+}
+
+// VerifyUnsubscribeToken validates an unsubscribe token using constant-time MAC verification.
+// Session JWTs are rejected because header typ and purpose claims are strictly domain-separated.
+func (m *TokenManager) VerifyUnsubscribeToken(token string) (UnsubscribeClaims, error) {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) != 3 {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+
+	enc := base64.RawURLEncoding
+	headerBytes, err := enc.DecodeString(parts[0])
+	if err != nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+	var hdr jwtHeader
+	if err := json.Unmarshal(headerBytes, &hdr); err != nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+	if hdr.Alg != jwtAlgHS256 || hdr.Typ != unsubscribeTyp {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+
+	providedSig, err := enc.DecodeString(parts[2])
+	if err != nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+	expectedSig := m.sign([]byte(parts[0] + "." + parts[1]))
+	if !hmac.Equal(providedSig, expectedSig) {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+
+	payloadBytes, err := enc.DecodeString(parts[1])
+	if err != nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+	var payload unsubscribePayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+	if payload.Iss != jwtIssuer || payload.Purpose != unsubscribePurpose {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+
+	now := m.now().UTC()
+	exp := time.Unix(payload.Exp, 0).UTC()
+	iat := time.Unix(payload.Iat, 0).UTC()
+	if !exp.After(now) || iat.After(now.Add(jwtClockSkew)) {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+
+	workspaceID, err := uuid.Parse(payload.Wid)
+	if err != nil || workspaceID == uuid.Nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+	userID, err := uuid.Parse(payload.Sub)
+	if err != nil || userID == uuid.Nil {
+		return UnsubscribeClaims{}, domain.ErrInvalidToken
+	}
+
+	return UnsubscribeClaims{
+		WorkspaceID: workspaceID,
+		UserID:      userID,
+		Issued:      iat,
+		Expiry:      exp,
 	}, nil
 }
 

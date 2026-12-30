@@ -42,6 +42,15 @@ func TestLoadFromLookup_Defaults(t *testing.T) {
 	if cfg.AppBaseURL != "http://localhost:3000" {
 		t.Fatalf("unexpected AppBaseURL default: %q", cfg.AppBaseURL)
 	}
+	if cfg.APIBaseURL != "http://localhost:8080" {
+		t.Fatalf("unexpected APIBaseURL default: %q", cfg.APIBaseURL)
+	}
+	if cfg.R2Configured() {
+		t.Fatal("expected R2Configured=false by default")
+	}
+	if !cfg.WorkerEnabled || cfg.WorkerConcurrency != 2 {
+		t.Fatalf("unexpected worker defaults: enabled=%v concurrency=%d", cfg.WorkerEnabled, cfg.WorkerConcurrency)
+	}
 }
 
 func TestLoadFromLookup_Overrides(t *testing.T) {
@@ -55,9 +64,18 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 		"CORS_ALLOWED_ORIGINS": "https://roadko.com, https://app.roadko.com",
 		"SESSION_SECRET":       "0123456789abcdef0123456789abcdef0123456789abcdef",
 		"APP_BASE_URL":         "https://roadko.com/",
+		"API_BASE_URL":         "https://api.roadko.com/",
 		"GOOGLE_CLIENT_ID":     "client-123.apps.googleusercontent.com",
 		"RESEND_API_KEY":       "re_live_123",
 		"EMAIL_FROM":           "RoadKo <auth@roadko.com>",
+		"R2_ACCOUNT_ID":        "acct_123",
+		"R2_ACCESS_KEY_ID":     "r2_key_id",
+		"R2_SECRET_ACCESS_KEY": "r2_secret",
+		"R2_BUCKET_NAME":       "roadko-media",
+		"R2_PUBLIC_BASE_URL":   "https://cdn.roadko.com/",
+		"WORKER_ENABLED":       "false",
+		"WORKER_POLL_INTERVAL": "500ms",
+		"WORKER_CONCURRENCY":   "4",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -72,8 +90,14 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 	if len(cfg.CORSAllowedOrigins) != 2 || cfg.CORSAllowedOrigins[1] != "https://app.roadko.com" {
 		t.Fatalf("unexpected CORS origins: %#v", cfg.CORSAllowedOrigins)
 	}
-	if cfg.AppBaseURL != "https://roadko.com" {
-		t.Fatalf("expected trimmed AppBaseURL, got %q", cfg.AppBaseURL)
+	if cfg.AppBaseURL != "https://roadko.com" || cfg.APIBaseURL != "https://api.roadko.com" {
+		t.Fatalf("expected trimmed URLs, got app=%q api=%q", cfg.AppBaseURL, cfg.APIBaseURL)
+	}
+	if !cfg.R2Configured() || cfg.R2PublicBaseURL != "https://cdn.roadko.com" {
+		t.Fatalf("expected R2 configured with trimmed public url, got %+v", cfg)
+	}
+	if cfg.WorkerEnabled || cfg.WorkerConcurrency != 4 {
+		t.Fatalf("unexpected worker overrides: enabled=%v concurrency=%d", cfg.WorkerEnabled, cfg.WorkerConcurrency)
 	}
 	if cfg.GoogleClientID != "client-123.apps.googleusercontent.com" || cfg.ResendAPIKey != "re_live_123" {
 		t.Fatalf("unexpected auth/mailer settings: %+v", cfg)
@@ -138,6 +162,34 @@ func TestLoadFromLookup_ValidationErrors(t *testing.T) {
 			env: map[string]string{
 				"DATABASE_URL": "postgres://localhost/roadko",
 				"APP_BASE_URL": "not-a-url",
+			},
+		},
+		{
+			name: "partial R2 credentials",
+			env: map[string]string{
+				"DATABASE_URL":  "postgres://localhost/roadko",
+				"R2_ACCOUNT_ID": "acct_only",
+			},
+		},
+		{
+			name: "invalid R2_PUBLIC_BASE_URL",
+			env: map[string]string{
+				"DATABASE_URL":       "postgres://localhost/roadko",
+				"R2_PUBLIC_BASE_URL": "ftp://invalid",
+			},
+		},
+		{
+			name: "worker poll interval too short",
+			env: map[string]string{
+				"DATABASE_URL":         "postgres://localhost/roadko",
+				"WORKER_POLL_INTERVAL": "10ms",
+			},
+		},
+		{
+			name: "worker concurrency out of range",
+			env: map[string]string{
+				"DATABASE_URL":       "postgres://localhost/roadko",
+				"WORKER_CONCURRENCY": "0",
 			},
 		},
 	}

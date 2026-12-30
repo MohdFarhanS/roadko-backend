@@ -382,8 +382,50 @@ type MergePostResult struct {
 
 // PostStatusNotificationPayload is persisted in background_jobs when a post transitions to planned/shipped.
 type PostStatusNotificationPayload struct {
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	PostID      uuid.UUID   `json:"post_id"`
+	OldStatus   PostStatus  `json:"old_status"`
+	NewStatus   PostStatus  `json:"new_status"`
+	SentUserIDs []uuid.UUID `json:"sent_user_ids,omitempty"`
+}
+
+// UploadResult describes an uploaded image stored in Cloudflare R2 (or local dev storage),
+// optionally linked to a post_attachments record.
+type UploadResult struct {
+	ID          *uuid.UUID `json:"id,omitempty"`
 	WorkspaceID uuid.UUID  `json:"workspace_id"`
-	PostID      uuid.UUID  `json:"post_id"`
-	OldStatus   PostStatus `json:"old_status"`
-	NewStatus   PostStatus `json:"new_status"`
+	PostID      *uuid.UUID `json:"post_id,omitempty"`
+	PublicURL   string     `json:"public_url"`
+	ContentType string     `json:"content_type"`
+	SizeBytes   int        `json:"size_bytes"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// UnsubscribeResult confirms a voter opt-out for a workspace's status emails.
+type UnsubscribeResult struct {
+	Unsubscribed  bool      `json:"unsubscribed"`
+	WorkspaceID   uuid.UUID `json:"workspace_id"`
+	WorkspaceName string    `json:"workspace_name"`
+}
+
+// NotificationRecipient identifies a voter eligible to receive a post status update email.
+type NotificationRecipient struct {
+	UserID uuid.UUID
+	Email  string
+	Name   string
+}
+
+// PostNotificationContext holds the workspace and post metadata required to compose status update emails.
+type PostNotificationContext struct {
+	WorkspaceID          uuid.UUID
+	WorkspaceName        string
+	WorkspaceSlug        string
+	CustomDomain         *string
+	CustomDomainVerified bool
+	LocaleDefault        Locale
+	PostID               uuid.UUID
+	PostTitle            string
+	PostSlug             string
+	PostStatus           PostStatus
+	PostIsHidden         bool
 }
