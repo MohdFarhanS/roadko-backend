@@ -16,11 +16,19 @@ import (
 )
 
 const (
-	defaultPostListLimit = 20
-	maxPostListLimit     = 100
-	maxSimilarPosts      = 3
-	minSimilarQueryRunes = 4
+	defaultPostListLimit    = 20
+	maxPostListLimit        = 100
+	defaultRoadmapColLimit  = 50
+	maxRoadmapColLimit      = 100
+	maxSimilarPosts         = 3
+	minSimilarQueryRunes    = 4
 )
+
+// RoadmapInput contains optional filtering parameters for the public 3-column roadmap.
+type RoadmapInput struct {
+	Board string
+	Limit int
+}
 
 // ListPostsInput contains query parameters for listing public or admin posts.
 type ListPostsInput struct {
@@ -116,6 +124,41 @@ func (s *PostService) ListAdminPosts(ctx context.Context, userID, workspaceID uu
 	}
 
 	return s.listPosts(ctx, filter)
+}
+
+// GetPublicRoadmap returns visible public posts grouped into Planned, In Progress, and Shipped columns.
+func (s *PostService) GetPublicRoadmap(ctx context.Context, workspaceSlug string, viewerID *uuid.UUID, in RoadmapInput) (domain.PublicRoadmap, error) {
+	slug := strings.ToLower(strings.TrimSpace(workspaceSlug))
+	if slug == "" {
+		return domain.PublicRoadmap{}, domain.ErrNotFound
+	}
+	ws, err := s.workspaces.FindBySlug(ctx, slug)
+	if err != nil {
+		return domain.PublicRoadmap{}, err
+	}
+
+	limit := in.Limit
+	if limit == 0 {
+		limit = defaultRoadmapColLimit
+	} else if limit < 1 || limit > maxRoadmapColLimit {
+		return domain.PublicRoadmap{}, &ValidationError{Violations: []FieldViolation{{
+			Field:   "limit",
+			Message: fmt.Sprintf("Limit must be between 1 and %d", maxRoadmapColLimit),
+			Code:    "out_of_range",
+		}}}
+	}
+
+	var boardID *uuid.UUID
+	var boardSlug string
+	if b := strings.TrimSpace(in.Board); b != "" {
+		if parsed, parseErr := uuid.Parse(b); parseErr == nil && parsed != uuid.Nil {
+			boardID = &parsed
+		} else {
+			boardSlug = strings.ToLower(b)
+		}
+	}
+
+	return s.posts.ListRoadmap(ctx, ws.ID, boardID, boardSlug, viewerID, limit)
 }
 
 // FindSimilarPosts returns up to 3 duplicate post suggestions via pg_trgm when query has >= 4 characters.

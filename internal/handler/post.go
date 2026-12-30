@@ -54,6 +54,42 @@ func (h *PostHandler) ListPublic(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GetPublicRoadmap handles GET /api/v1/public/workspaces/{slug}/roadmap.
+func (h *PostHandler) GetPublicRoadmap(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	q := r.URL.Query()
+
+	in := service.RoadmapInput{
+		Board: q.Get("board"),
+	}
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil {
+			WriteError(w, http.StatusUnprocessableEntity, "validation_error", "Request validation failed", FieldError{
+				Field:   "limit",
+				Message: "Limit must be an integer",
+				Code:    "invalid_type",
+			})
+			return
+		}
+		in.Limit = parsed
+	}
+
+	var viewerID *uuid.UUID
+	if claims, hasAuth := appmw.ClaimsFromContext(r.Context()); hasAuth {
+		id := claims.UserID
+		viewerID = &id
+	}
+
+	roadmap, err := h.posts.GetPublicRoadmap(r.Context(), slug, viewerID, in)
+	if err != nil {
+		WriteServiceError(w, h.logger, err)
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, roadmap, nil)
+}
+
 // FindSimilar handles GET /api/v1/public/workspaces/{slug}/posts/similar?q=.
 func (h *PostHandler) FindSimilar(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")

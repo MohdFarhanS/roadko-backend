@@ -197,6 +197,28 @@ func (r *WorkspaceRepo) FindBySlug(ctx context.Context, slug string) (domain.Wor
 	return w, nil
 }
 
+// FindByVerifiedCustomDomain fetches a workspace whose verified custom_domain matches customDomain (case-insensitive via CITEXT).
+func (r *WorkspaceRepo) FindByVerifiedCustomDomain(ctx context.Context, customDomain string) (domain.Workspace, error) {
+	var w domain.Workspace
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, name, slug, custom_domain, custom_domain_verified,
+		       brand_color, logo_url, plan, locale_default, created_at, updated_at
+		FROM workspaces
+		WHERE custom_domain = $1
+		  AND custom_domain_verified = TRUE
+	`, customDomain).Scan(
+		&w.ID, &w.Name, &w.Slug, &w.CustomDomain, &w.CustomDomainVerified,
+		&w.BrandColor, &w.LogoURL, &w.Plan, &w.LocaleDefault, &w.CreatedAt, &w.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Workspace{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Workspace{}, fmt.Errorf("postgres: find workspace by custom domain: %w", err)
+	}
+	return w, nil
+}
+
 // GetMemberRole returns the user's admin/owner role in workspaceID or ErrForbidden if not a member.
 func (r *WorkspaceRepo) GetMemberRole(ctx context.Context, workspaceID, userID uuid.UUID) (domain.MemberRole, error) {
 	var role domain.MemberRole
@@ -267,6 +289,57 @@ func (r *WorkspaceRepo) Update(ctx context.Context, ws domain.Workspace) (domain
 	}
 	if err != nil {
 		return domain.Workspace{}, fmt.Errorf("postgres: update workspace: %w", err)
+	}
+	return updated, nil
+}
+
+// UpdateCustomDomain atomically verifies the workspace plan (FOR UPDATE) and updates custom_domain and verification status.
+func (r *WorkspaceRepo) UpdateCustomDomain(ctx context.Context, workspaceID uuid.UUID, customDomain *string, verified bool) (domain.Workspace, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Workspace{}, fmt.Errorf("postgres: begin update custom domain tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var plan domain.WorkspacePlan
+	err = tx.QueryRow(ctx, `
+		SELECT plan
+		FROM workspaces
+		WHERE id = $1
+		FOR UPDATE
+	`, workspaceID).Scan(&plan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Workspace{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Workspace{}, fmt.Errorf("postgres: lock workspace for custom domain: %w", err)
+	}
+	if !plan.AllowsCustomDomain() {
+		return domain.Workspace{}, domain.ErrPlanLimitExceeded
+	}
+
+	var updated domain.Workspace
+	err = tx.QueryRow(ctx, `
+		UPDATE workspaces
+		SET custom_domain = $2,
+		    custom_domain_verified = $3,
+		    updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, name, slug, custom_domain, custom_domain_verified,
+		          brand_color, logo_url, plan, locale_default, created_at, updated_at
+	`, workspaceID, customDomain, verified).Scan(
+		&updated.ID, &updated.Name, &updated.Slug, &updated.CustomDomain, &updated.CustomDomainVerified,
+		&updated.BrandColor, &updated.LogoURL, &updated.Plan, &updated.LocaleDefault, &updated.CreatedAt, &updated.UpdatedAt,
+	)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return domain.Workspace{}, domain.ErrDomainTaken
+		}
+		return domain.Workspace{}, fmt.Errorf("postgres: update workspace custom domain: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Workspace{}, fmt.Errorf("postgres: commit update custom domain tx: %w", err)
 	}
 	return updated, nil
 }

@@ -118,6 +118,18 @@ func (s PostSort) IsValid() bool {
 	return s == PostSortVotes || s == PostSortNewest || s == PostSortTrending
 }
 
+type ChangelogLabel string
+
+const (
+	ChangelogLabelNew      ChangelogLabel = "new"
+	ChangelogLabelImproved ChangelogLabel = "improved"
+	ChangelogLabelFixed    ChangelogLabel = "fixed"
+)
+
+func (l ChangelogLabel) IsValid() bool {
+	return l == ChangelogLabelNew || l == ChangelogLabelImproved || l == ChangelogLabelFixed
+}
+
 const JobTypePostStatusNotification = "post_status_notification"
 
 type BillingProvider string
@@ -428,4 +440,63 @@ type PostNotificationContext struct {
 	PostSlug             string
 	PostStatus           PostStatus
 	PostIsHidden         bool
+}
+
+// PublicWorkspaceInfo exposes safe, non-sensitive tenant branding and routing metadata
+// returned by GET /api/v1/public/resolve-host.
+type PublicWorkspaceInfo struct {
+	ID                   uuid.UUID `json:"id"`
+	Name                 string    `json:"name"`
+	Slug                 string    `json:"slug"`
+	CustomDomain         *string   `json:"custom_domain,omitempty"`
+	CustomDomainVerified bool      `json:"custom_domain_verified"`
+	BrandColor           string    `json:"brand_color"`
+	LogoURL              string    `json:"logo_url"`
+	LocaleDefault        Locale    `json:"locale_default"`
+	ShowPoweredBy        bool      `json:"show_powered_by"`
+	ResolvedBy           string    `json:"resolved_by"`
+}
+
+// CustomDomainResult reports the saved custom domain configuration and DNS CNAME verification state.
+type CustomDomainResult struct {
+	Workspace           Workspace `json:"workspace"`
+	CustomDomain        string    `json:"custom_domain"`
+	Verified            bool      `json:"verified"`
+	CNAMETarget         string    `json:"cname_target"`
+	ObservedCNAME       string    `json:"observed_cname,omitempty"`
+	VerificationStatus  string    `json:"verification_status"`
+	VerificationMessage string    `json:"verification_message"`
+}
+
+// PublicRoadmap groups public roadmap posts into the 3 canonical columns (Planned, In Progress, Shipped).
+type PublicRoadmap struct {
+	Planned    []PostItem `json:"planned"`
+	InProgress []PostItem `json:"in_progress"`
+	Shipped    []PostItem `json:"shipped"`
+}
+
+// LinkedPostSummary is a compact reference to a post linked from a changelog entry.
+type LinkedPostSummary struct {
+	ID        uuid.UUID  `json:"id"`
+	BoardID   uuid.UUID  `json:"board_id"`
+	BoardSlug string     `json:"board_slug"`
+	Title     string     `json:"title"`
+	Slug      string     `json:"slug"`
+	Status    PostStatus `json:"status"`
+	VoteCount int        `json:"vote_count"`
+}
+
+// ChangelogItem enriches a Changelog entry with its linked posts and published state.
+type ChangelogItem struct {
+	ID            uuid.UUID           `json:"id"`
+	WorkspaceID   uuid.UUID           `json:"workspace_id"`
+	Title         string              `json:"title"`
+	Slug          string              `json:"slug"`
+	ContentMD     string              `json:"content_md"`
+	CoverImageURL string              `json:"cover_image_url"`
+	Labels        []string            `json:"labels"`
+	PublishedAt   *time.Time          `json:"published_at,omitempty"`
+	IsPublished   bool                `json:"is_published"`
+	LinkedPosts   []LinkedPostSummary `json:"linked_posts"`
+	CreatedAt     time.Time           `json:"created_at"`
 }

@@ -67,6 +67,14 @@ func WriteServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		WriteError(w, http.StatusConflict, "slug_taken", "Workspace slug is already in use")
 	case errors.Is(err, domain.ErrBoardSlugTaken):
 		WriteError(w, http.StatusConflict, "board_slug_taken", "A board with this slug already exists in the workspace")
+	case errors.Is(err, domain.ErrDomainTaken):
+		WriteError(w, http.StatusConflict, "domain_taken", "This custom domain is already in use by another workspace")
+	case errors.Is(err, domain.ErrInvalidLinkedPost):
+		WriteError(w, http.StatusUnprocessableEntity, "invalid_post_ids", "One or more linked post IDs do not belong to this workspace", FieldError{
+			Field:   "post_ids",
+			Message: "Every linked post ID must exist in this workspace",
+			Code:    "invalid_reference",
+		})
 	case errors.Is(err, domain.ErrPostMerged):
 		WriteError(w, http.StatusConflict, "post_merged", "This post has already been merged into another post")
 	case errors.Is(err, domain.ErrConflict):

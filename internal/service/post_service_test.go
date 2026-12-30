@@ -15,12 +15,15 @@ import (
 
 type stubPostRepo struct {
 	lastFilter     repository.PostListFilter
+	lastRoadmapLim int
+	lastRoadmapBrd string
 	lastSimilarQ   string
 	lastSimilarLim int
 	lastCreated    domain.Post
 	lastCreateAdm  bool
 	lastUpdate     repository.PostUpdateParams
 	listPage       repository.PostListPage
+	roadmapResult  domain.PublicRoadmap
 	similarResults []domain.SimilarPost
 	deleteCalled   bool
 }
@@ -28,6 +31,12 @@ type stubPostRepo struct {
 func (s *stubPostRepo) List(_ context.Context, filter repository.PostListFilter) (repository.PostListPage, error) {
 	s.lastFilter = filter
 	return s.listPage, nil
+}
+
+func (s *stubPostRepo) ListRoadmap(_ context.Context, _ uuid.UUID, _ *uuid.UUID, boardSlug string, _ *uuid.UUID, limitPerColumn int) (domain.PublicRoadmap, error) {
+	s.lastRoadmapBrd = boardSlug
+	s.lastRoadmapLim = limitPerColumn
+	return s.roadmapResult, nil
 }
 
 func (s *stubPostRepo) FindSimilar(_ context.Context, _ uuid.UUID, query string, limit int) ([]domain.SimilarPost, error) {
@@ -277,5 +286,45 @@ func TestPostCursor_EncodeDecodeAndListValidation(t *testing.T) {
 		Cursor:   "!!!bad-base64!!!",
 	}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("expected ErrValidation for bad list filters, got %v", err)
+	}
+}
+
+func TestPostService_GetPublicRoadmapValidationAndDefaults(t *testing.T) {
+	wsRepo := newMemWorkspaceRepo()
+	ownerID := uuid.New()
+	_, _, _ = wsRepo.CreateWithDefaultBoards(context.Background(), domain.Workspace{
+		Name: "Acme",
+		Slug: "acme",
+	}, ownerID, nil)
+
+	postRepo := &stubPostRepo{
+		roadmapResult: domain.PublicRoadmap{
+			Planned:    []domain.PostItem{{Title: "Dark Mode", Status: domain.PostStatusPlanned}},
+			InProgress: []domain.PostItem{},
+			Shipped:    []domain.PostItem{},
+		},
+	}
+	svc := service.NewPostService(wsRepo, postRepo, &stubCommentRepo{})
+
+	// Unknown workspace -> ErrNotFound
+	if _, err := svc.GetPublicRoadmap(context.Background(), "missing", nil, service.RoadmapInput{}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing workspace, got %v", err)
+	}
+
+	// Invalid limit -> ErrValidation
+	if _, err := svc.GetPublicRoadmap(context.Background(), "acme", nil, service.RoadmapInput{Limit: 101}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for limit > 100, got %v", err)
+	}
+
+	// Valid request uses default limit 50 and passes board slug
+	rm, err := svc.GetPublicRoadmap(context.Background(), "acme", nil, service.RoadmapInput{Board: "Feature-Requests"})
+	if err != nil {
+		t.Fatalf("GetPublicRoadmap: %v", err)
+	}
+	if postRepo.lastRoadmapLim != 50 || postRepo.lastRoadmapBrd != "feature-requests" {
+		t.Fatalf("unexpected roadmap repo args: limit=%d board=%q", postRepo.lastRoadmapLim, postRepo.lastRoadmapBrd)
+	}
+	if len(rm.Planned) != 1 || rm.Planned[0].Title != "Dark Mode" {
+		t.Fatalf("unexpected roadmap result: %+v", rm)
 	}
 }

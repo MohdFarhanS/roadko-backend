@@ -89,7 +89,7 @@
     },
     {
       "name": "02. Automated E2E Smoke (Siap Run Folder)",
-      "description": "Setelah access_token terisi dari folder 01, klik kanan folder ini -> Run folder. Seluruh 25 request disusun berurutan dengan test assertions lengkap untuk database bersih (fresh).",
+      "description": "Setelah access_token terisi dari folder 01, klik kanan folder ini -> Run folder. Seluruh 38 request disusun berurutan dengan test assertions lengkap untuk database bersih (fresh).",
       "item": [
         {
           "name": "01. Health Check",
@@ -1013,6 +1013,397 @@
               "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{spam_post_id}}"]
             }
           }
+        },
+        {
+          "name": "28. Public Roadmap (3 Columns)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Planned column includes promoted post_id', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.planned).to.be.an('array');",
+                  "    pm.expect(json.data.in_progress).to.be.an('array');",
+                  "    pm.expect(json.data.shipped).to.be.an('array');",
+                  "    const ids = json.data.planned.map(p => p.id);",
+                  "    pm.expect(ids).to.include(pm.environment.get('post_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/roadmap",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "roadmap"]
+            }
+          }
+        },
+        {
+          "name": "29. Resolve Host by Subdomain (Public + i18n)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Resolves tenant subdomain with locale_default=id and show_powered_by=true', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.slug).to.eql(pm.environment.get('workspace_slug'));",
+                  "    pm.expect(json.data.resolved_by).to.eql('subdomain');",
+                  "    pm.expect(json.data.locale_default).to.eql('id');",
+                  "    pm.expect(json.data.show_powered_by).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/resolve-host?host={{workspace_slug}}.roadko.com",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "resolve-host"],
+              "query": [
+                { "key": "host", "value": "{{workspace_slug}}.roadko.com" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "30. Custom Domain Paywall Check (Free -> 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Free plan blocks custom domain with 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Returns plan_limit_exceeded error code', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error.code).to.eql('plan_limit_exceeded');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"custom_domain\": \"feedback.acme.com\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/domain",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "domain"]
+            }
+          }
+        },
+        {
+          "name": "31. Create Draft Changelog with Linked Post (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Draft created with cover_image_url and linked post', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.is_published).to.eql(false);",
+                  "    pm.expect(json.data.linked_posts).to.have.lengthOf(1);",
+                  "    pm.environment.set('changelog_id', json.data.id);",
+                  "    pm.environment.set('changelog_slug', json.data.slug);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"April 2026 Release\",\n  \"content_md\": \"## Highlights\\n- Added dark mode theme tokens\\n- Improved roadmap sorting\",\n  \"cover_image_url\": \"https://cdn.roadko.com/workspaces/acme/april-cover.png\",\n  \"labels\": [\"new\", \"improved\"],\n  \"post_ids\": [\"{{post_id}}\"],\n  \"publish\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/changelogs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "changelogs"]
+            }
+          }
+        },
+        {
+          "name": "32. Verify Draft Hidden from Public Changelogs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Draft changelog is excluded from public feed', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data).to.be.an('array');",
+                  "    const ids = json.data.map(c => c.id);",
+                  "    pm.expect(ids).to.not.include(pm.environment.get('changelog_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/changelogs?limit=5",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "changelogs"],
+              "query": [
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "33. List Admin Changelogs (Filter Drafts)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Admin sees draft changelog', function () {",
+                  "    const json = pm.response.json();",
+                  "    const ids = json.data.map(c => c.id);",
+                  "    pm.expect(ids).to.include(pm.environment.get('changelog_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/changelogs?status=draft",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "changelogs"],
+              "query": [
+                { "key": "status", "value": "draft" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "34. Publish Changelog (Admin PATCH)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Changelog is now published', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.is_published).to.eql(true);",
+                  "    pm.expect(json.data.published_at).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"publish\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/changelogs/{{changelog_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "changelogs", "{{changelog_id}}"]
+            }
+          }
+        },
+        {
+          "name": "35. List Public Changelogs (Widget Feed limit=5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Published changelog appears in public feed with linked_posts', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data).to.be.an('array').and.not.empty;",
+                  "    const found = json.data.find(c => c.id === pm.environment.get('changelog_id'));",
+                  "    pm.expect(found).to.be.an('object');",
+                  "    pm.expect(found.linked_posts).to.have.lengthOf(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/changelogs?limit=5",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "changelogs"],
+              "query": [
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "36. Get Public Changelog Detail by Slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns full changelog detail and cover_image_url', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.slug).to.eql(pm.environment.get('changelog_slug'));",
+                  "    pm.expect(json.data.cover_image_url).to.eql('https://cdn.roadko.com/workspaces/acme/april-cover.png');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/changelogs/{{changelog_slug}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "changelogs", "{{changelog_slug}}"]
+            }
+          }
+        },
+        {
+          "name": "37. Create Temp Changelog (For Delete Test)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.environment.set('temp_changelog_id', json.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Temporary Draft Release\",\n  \"content_md\": \"Created only to verify DELETE changelog while keeping main changelog_id alive.\",\n  \"labels\": [\"fixed\"],\n  \"publish\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/changelogs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "changelogs"]
+            }
+          }
+        },
+        {
+          "name": "38. Delete Temp Changelog (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/changelogs/{{temp_changelog_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "changelogs", "{{temp_changelog_id}}"]
+            }
+          }
         }
       ]
     },
@@ -1146,6 +1537,27 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "name": "Configure Custom Domain (Pro+ Plan Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"custom_domain\": \"feedback.acme.com\",\n  \"verify\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/domain",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "domain"]
+            },
+            "description": "Requires Pro or Growth plan. In local dev before Step 2.2 billing, you can upgrade a workspace in Postgres (UPDATE workspaces SET plan='pro' WHERE slug='acme') to test saving and DNS CNAME verification."
           }
         },
         {

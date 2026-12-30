@@ -188,6 +188,122 @@ func (r *PostRepo) List(ctx context.Context, filter repository.PostListFilter) (
 	return page, nil
 }
 
+// ListRoadmap returns public posts grouped into the 3 canonical roadmap columns (planned, in_progress, shipped) in one query.
+func (r *PostRepo) ListRoadmap(
+	ctx context.Context,
+	workspaceID uuid.UUID,
+	boardID *uuid.UUID,
+	boardSlug string,
+	viewerID *uuid.UUID,
+	limitPerColumn int,
+) (domain.PublicRoadmap, error) {
+	if limitPerColumn <= 0 {
+		limitPerColumn = 50
+	}
+	if limitPerColumn > 100 {
+		limitPerColumn = 100
+	}
+
+	var viewerParam any
+	if viewerID != nil {
+		viewerParam = *viewerID
+	}
+
+	args := []any{workspaceID, viewerParam}
+	nextArg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+
+	var extraWhere strings.Builder
+	if boardID != nil {
+		extraWhere.WriteString(" AND p.board_id = " + nextArg(*boardID))
+	} else if boardSlug != "" {
+		extraWhere.WriteString(" AND b.slug = " + nextArg(boardSlug))
+	}
+	limitRef := nextArg(limitPerColumn)
+
+	query := fmt.Sprintf(`
+		WITH ranked AS (
+			SELECT p.id, p.workspace_id, p.board_id, b.name AS board_name, b.slug AS board_slug,
+			       u.id AS author_id, u.name AS author_name, u.avatar_url AS author_avatar_url,
+			       EXISTS (
+			           SELECT 1 FROM workspace_members wm
+			           WHERE wm.workspace_id = p.workspace_id AND wm.user_id = p.author_id
+			       ) AS author_is_admin,
+			       p.title, p.slug, p.description, p.status, p.github_url, p.is_hidden,
+			       p.vote_count, p.comment_count,
+			       CASE
+			           WHEN $2::UUID IS NOT NULL AND EXISTS (
+			               SELECT 1 FROM votes v
+			               WHERE v.post_id = p.id AND v.user_id = $2::UUID AND v.workspace_id = p.workspace_id
+			           ) THEN TRUE
+			           ELSE FALSE
+			       END AS viewer_voted,
+			       p.created_at, p.updated_at,
+			       ROW_NUMBER() OVER (
+			           PARTITION BY p.status
+			           ORDER BY p.vote_count DESC, p.created_at DESC, p.id DESC
+			       ) AS rn
+			FROM posts p
+			JOIN boards b ON b.id = p.board_id AND b.workspace_id = p.workspace_id
+			JOIN users u ON u.id = p.author_id
+			WHERE p.workspace_id = $1
+			  AND b.is_public = TRUE
+			  AND p.is_hidden = FALSE
+			  AND p.merged_into_id IS NULL
+			  AND p.status IN ('planned', 'in_progress', 'shipped')
+			  %s
+		)
+		SELECT id, workspace_id, board_id, board_name, board_slug,
+		       author_id, author_name, author_avatar_url, author_is_admin,
+		       title, slug, description, status, github_url, is_hidden,
+		       vote_count, comment_count, viewer_voted,
+		       created_at, updated_at
+		FROM ranked
+		WHERE rn <= %s
+		ORDER BY status, rn ASC
+	`, extraWhere.String(), limitRef)
+
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return domain.PublicRoadmap{}, fmt.Errorf("postgres: list public roadmap: %w", err)
+	}
+	defer rows.Close()
+
+	roadmap := domain.PublicRoadmap{
+		Planned:    make([]domain.PostItem, 0),
+		InProgress: make([]domain.PostItem, 0),
+		Shipped:    make([]domain.PostItem, 0),
+	}
+
+	for rows.Next() {
+		var item domain.PostItem
+		if err := rows.Scan(
+			&item.ID, &item.WorkspaceID, &item.BoardID, &item.BoardName, &item.BoardSlug,
+			&item.Author.ID, &item.Author.Name, &item.Author.AvatarURL, &item.Author.IsAdmin,
+			&item.Title, &item.Slug, &item.Description, &item.Status, &item.GitHubURL, &item.IsHidden,
+			&item.VoteCount, &item.CommentCount, &item.ViewerVoted,
+			&item.CreatedAt, &item.UpdatedAt,
+		); err != nil {
+			return domain.PublicRoadmap{}, fmt.Errorf("postgres: scan roadmap item: %w", err)
+		}
+		switch item.Status {
+		case domain.PostStatusPlanned:
+			roadmap.Planned = append(roadmap.Planned, item)
+		case domain.PostStatusInProgress:
+			roadmap.InProgress = append(roadmap.InProgress, item)
+		case domain.PostStatusShipped:
+			roadmap.Shipped = append(roadmap.Shipped, item)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return domain.PublicRoadmap{}, fmt.Errorf("postgres: iterate roadmap items: %w", err)
+	}
+
+	return roadmap, nil
+}
+
 // FindSimilar returns up to limit public, non-hidden, non-merged posts matching query via pg_trgm.
 func (r *PostRepo) FindSimilar(ctx context.Context, workspaceID uuid.UUID, query string, limit int) ([]domain.SimilarPost, error) {
 	if limit <= 0 {

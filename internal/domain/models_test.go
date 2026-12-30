@@ -55,6 +55,18 @@ func TestPostStatusAndLocaleValidation(t *testing.T) {
 	if !domain.LocaleEN.IsValid() || !domain.LocaleID.IsValid() || domain.Locale("fr").IsValid() {
 		t.Fatal("locale validation mismatch")
 	}
+	for _, lbl := range []domain.ChangelogLabel{
+		domain.ChangelogLabelNew,
+		domain.ChangelogLabelImproved,
+		domain.ChangelogLabelFixed,
+	} {
+		if !lbl.IsValid() {
+			t.Fatalf("expected changelog label %q to be valid", lbl)
+		}
+	}
+	if domain.ChangelogLabel("breaking").IsValid() {
+		t.Fatal("expected unknown changelog label to be invalid")
+	}
 }
 
 func TestReservedWorkspaceSlugs(t *testing.T) {

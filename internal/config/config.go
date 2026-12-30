@@ -34,11 +34,13 @@ type Config struct {
 	SessionSecret  string
 	SessionTTL     time.Duration
 	MagicLinkTTL   time.Duration
-	AppBaseURL     string
-	APIBaseURL     string
-	GoogleClientID string
-	ResendAPIKey   string
-	EmailFrom      string
+	AppBaseURL              string
+	APIBaseURL              string
+	PrimaryDomain           string
+	CustomDomainCNAMETarget string
+	GoogleClientID          string
+	ResendAPIKey            string
+	EmailFrom               string
 
 	R2AccountID       string
 	R2AccessKeyID     string
@@ -105,6 +107,8 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	appBaseURL := strings.TrimRight(getOrDefault("APP_BASE_URL", "http://localhost:3000"), "/")
 	port := getOrDefault("PORT", "8080")
 	apiBaseURL := strings.TrimRight(getOrDefault("API_BASE_URL", "http://localhost:"+port), "/")
+	primaryDomain := strings.TrimSuffix(strings.ToLower(getOrDefault("PRIMARY_DOMAIN", "roadko.com")), ".")
+	cnameTarget := strings.TrimSuffix(strings.ToLower(getOrDefault("CUSTOM_DOMAIN_CNAME_TARGET", "cname."+primaryDomain)), ".")
 
 	workerEnabled, err := strconv.ParseBool(getOrDefault("WORKER_ENABLED", "true"))
 	if err != nil {
@@ -131,14 +135,16 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		WriteTimeout:       30 * time.Second,
 		IdleTimeout:        60 * time.Second,
 
-		SessionSecret:  sessionSecret,
-		SessionTTL:     defaultSessionTTL,
-		MagicLinkTTL:   defaultMagicLinkTTL,
-		AppBaseURL:     appBaseURL,
-		APIBaseURL:     apiBaseURL,
-		GoogleClientID: getOrDefault("GOOGLE_CLIENT_ID", ""),
-		ResendAPIKey:   getOrDefault("RESEND_API_KEY", ""),
-		EmailFrom:      getOrDefault("EMAIL_FROM", "RoadKo <noreply@roadko.com>"),
+		SessionSecret:           sessionSecret,
+		SessionTTL:              defaultSessionTTL,
+		MagicLinkTTL:            defaultMagicLinkTTL,
+		AppBaseURL:              appBaseURL,
+		APIBaseURL:              apiBaseURL,
+		PrimaryDomain:           primaryDomain,
+		CustomDomainCNAMETarget: cnameTarget,
+		GoogleClientID:          getOrDefault("GOOGLE_CLIENT_ID", ""),
+		ResendAPIKey:            getOrDefault("RESEND_API_KEY", ""),
+		EmailFrom:               getOrDefault("EMAIL_FROM", "RoadKo <noreply@roadko.com>"),
 
 		R2AccountID:       getOrDefault("R2_ACCOUNT_ID", ""),
 		R2AccessKeyID:     getOrDefault("R2_ACCESS_KEY_ID", ""),
@@ -187,6 +193,12 @@ func (c Config) Validate() error {
 	if err != nil || (parsedAPIURL.Scheme != "http" && parsedAPIURL.Scheme != "https") || parsedAPIURL.Host == "" {
 		return fmt.Errorf("config: API_BASE_URL must be a valid http/https URL, got %q", c.APIBaseURL)
 	}
+	if !isValidDomainHost(c.PrimaryDomain) {
+		return fmt.Errorf("config: PRIMARY_DOMAIN must be a valid domain hostname, got %q", c.PrimaryDomain)
+	}
+	if !isValidDomainHost(c.CustomDomainCNAMETarget) {
+		return fmt.Errorf("config: CUSTOM_DOMAIN_CNAME_TARGET must be a valid domain hostname, got %q", c.CustomDomainCNAMETarget)
+	}
 	if c.R2PublicBaseURL != "" {
 		parsedR2URL, err := url.Parse(c.R2PublicBaseURL)
 		if err != nil || (parsedR2URL.Scheme != "http" && parsedR2URL.Scheme != "https") || parsedR2URL.Host == "" {
@@ -224,5 +236,30 @@ func parseCSV(raw string) []string {
 		}
 	}
 	return out
+}
+
+func isValidDomainHost(host string) bool {
+	if host == "" || len(host) > 253 || strings.ContainsAny(host, " /:\\") {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 

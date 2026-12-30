@@ -68,6 +68,7 @@ func main() {
 	boardRepo := postgres.NewBoardRepo(db.Pool())
 	postRepo := postgres.NewPostRepo(db.Pool())
 	commentRepo := postgres.NewCommentRepo(db.Pool())
+	changelogRepo := postgres.NewChangelogRepo(db.Pool())
 	attachmentRepo := postgres.NewAttachmentRepo(db.Pool())
 	jobRepo := postgres.NewJobRepo(db.Pool())
 
@@ -114,7 +115,9 @@ func main() {
 		MagicLinkTTL:   cfg.MagicLinkTTL,
 	})
 	workspaceService := service.NewWorkspaceService(workspaceRepo, boardRepo)
+	domainService := service.NewDomainService(workspaceRepo, service.NetDNSResolver{}, cfg.PrimaryDomain, cfg.CustomDomainCNAMETarget)
 	postService := service.NewPostService(workspaceRepo, postRepo, commentRepo)
+	changelogService := service.NewChangelogService(workspaceRepo, changelogRepo)
 	uploadService := service.NewUploadService(workspaceRepo, attachmentRepo, objectStore)
 	unsubscribeService := service.NewUnsubscribeService(tokenManager, jobRepo)
 
@@ -125,7 +128,9 @@ func main() {
 		Tokens:             tokenManager,
 		AuthService:        authService,
 		WorkspaceService:   workspaceService,
+		DomainService:      domainService,
 		PostService:        postService,
+		ChangelogService:   changelogService,
 		UploadService:      uploadService,
 		UnsubscribeService: unsubscribeService,
 		LocalUploadsDir:    localUploadsDir,

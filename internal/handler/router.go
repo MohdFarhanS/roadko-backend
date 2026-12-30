@@ -22,7 +22,9 @@ type RouterDeps struct {
 	Tokens             *auth.TokenManager
 	AuthService        *service.AuthService
 	WorkspaceService   *service.WorkspaceService
+	DomainService      *service.DomainService
 	PostService        *service.PostService
+	ChangelogService   *service.ChangelogService
 	UploadService      *service.UploadService
 	UnsubscribeService *service.UnsubscribeService
 	LocalUploadsDir    string
@@ -88,11 +90,15 @@ func NewRouter(deps RouterDeps) chi.Router {
 			r.With(appmw.RequireAuth(deps.Tokens), authLimiter.UserOrIPMiddleware()).Get("/me", authHandler.Me)
 		}
 
-		if deps.WorkspaceService != nil || deps.PostService != nil || deps.UnsubscribeService != nil {
+		if deps.WorkspaceService != nil || deps.DomainService != nil || deps.PostService != nil || deps.ChangelogService != nil || deps.UnsubscribeService != nil {
 			r.Route("/public", func(r chi.Router) {
 				r.Use(publicLimiter.Middleware())
 				r.Use(appmw.OptionalAuth(deps.Tokens))
 
+				if deps.DomainService != nil {
+					domainHandler := NewDomainHandler(deps.DomainService, deps.Logger)
+					r.Get("/resolve-host", domainHandler.ResolveHost)
+				}
 				if deps.WorkspaceService != nil {
 					boardHandler := NewBoardHandler(deps.WorkspaceService, deps.Logger)
 					r.Get("/workspaces/{slug}/boards", boardHandler.ListPublic)
@@ -102,6 +108,12 @@ func NewRouter(deps RouterDeps) chi.Router {
 					r.Get("/workspaces/{slug}/posts", postHandler.ListPublic)
 					r.Get("/workspaces/{slug}/posts/similar", postHandler.FindSimilar)
 					r.Get("/workspaces/{slug}/posts/{postSlug}", postHandler.GetPublicDetail)
+					r.Get("/workspaces/{slug}/roadmap", postHandler.GetPublicRoadmap)
+				}
+				if deps.ChangelogService != nil {
+					clHandler := NewChangelogHandler(deps.ChangelogService, deps.Logger)
+					r.Get("/workspaces/{slug}/changelogs", clHandler.ListPublic)
+					r.Get("/workspaces/{slug}/changelogs/{changelogSlug}", clHandler.GetPublicDetail)
 				}
 				if deps.UnsubscribeService != nil {
 					unsubHandler := NewUnsubscribeHandler(deps.UnsubscribeService, deps.Logger)
@@ -110,7 +122,7 @@ func NewRouter(deps RouterDeps) chi.Router {
 			})
 		}
 
-		if deps.WorkspaceService != nil || deps.PostService != nil || deps.UploadService != nil {
+		if deps.WorkspaceService != nil || deps.DomainService != nil || deps.PostService != nil || deps.ChangelogService != nil || deps.UploadService != nil {
 			r.Group(func(r chi.Router) {
 				r.Use(appmw.RequireAuth(deps.Tokens))
 				r.Use(authLimiter.UserOrIPMiddleware())
@@ -131,6 +143,10 @@ func NewRouter(deps RouterDeps) chi.Router {
 						r.Patch("/boards/{bid}", boardHandler.Update)
 						r.Delete("/boards/{bid}", boardHandler.Delete)
 					}
+					if deps.DomainService != nil {
+						domainHandler := NewDomainHandler(deps.DomainService, deps.Logger)
+						r.Patch("/domain", domainHandler.ConfigureCustomDomain)
+					}
 					if deps.UploadService != nil {
 						uploadHandler := NewUploadHandler(deps.UploadService, deps.Logger)
 						r.Post("/uploads", uploadHandler.Upload)
@@ -146,6 +162,14 @@ func NewRouter(deps RouterDeps) chi.Router {
 						r.Delete("/posts/{pid}/vote", postHandler.Unvote)
 						r.Post("/posts/{pid}/comments", postHandler.CreateComment)
 						r.Post("/posts/{pid}/merge", postHandler.Merge)
+					}
+					if deps.ChangelogService != nil {
+						clHandler := NewChangelogHandler(deps.ChangelogService, deps.Logger)
+						r.Get("/changelogs", clHandler.ListAdmin)
+						r.Post("/changelogs", clHandler.Create)
+						r.Get("/changelogs/{cid}", clHandler.GetAdminDetail)
+						r.Patch("/changelogs/{cid}", clHandler.Update)
+						r.Delete("/changelogs/{cid}", clHandler.Delete)
 					}
 				})
 			})

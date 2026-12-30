@@ -33,9 +33,11 @@ type WorkspaceRepository interface {
 	ListByUserID(ctx context.Context, userID uuid.UUID) ([]domain.WorkspaceMembership, error)
 	FindByID(ctx context.Context, id uuid.UUID) (domain.Workspace, error)
 	FindBySlug(ctx context.Context, slug string) (domain.Workspace, error)
+	FindByVerifiedCustomDomain(ctx context.Context, customDomain string) (domain.Workspace, error)
 	GetMemberRole(ctx context.Context, workspaceID, userID uuid.UUID) (domain.MemberRole, error)
 	CountOwnedAndHighestPlan(ctx context.Context, userID uuid.UUID) (int, domain.WorkspacePlan, error)
 	Update(ctx context.Context, ws domain.Workspace) (domain.Workspace, error)
+	UpdateCustomDomain(ctx context.Context, workspaceID uuid.UUID, customDomain *string, verified bool) (domain.Workspace, error)
 }
 
 // BoardRepository manages tenant-scoped feedback boards.
@@ -91,9 +93,10 @@ type PostUpdateParams struct {
 	IsHidden    *bool
 }
 
-// PostRepository manages tenant-scoped feedback posts, atomic voting, pg_trgm search, and admin merge.
+// PostRepository manages tenant-scoped feedback posts, atomic voting, pg_trgm search, roadmap, and admin merge.
 type PostRepository interface {
 	List(ctx context.Context, filter PostListFilter) (PostListPage, error)
+	ListRoadmap(ctx context.Context, workspaceID uuid.UUID, boardID *uuid.UUID, boardSlug string, viewerID *uuid.UUID, limitPerColumn int) (domain.PublicRoadmap, error)
 	FindSimilar(ctx context.Context, workspaceID uuid.UUID, query string, limit int) ([]domain.SimilarPost, error)
 	FindPublicDetailBySlug(ctx context.Context, workspaceID uuid.UUID, postSlug string, viewerID *uuid.UUID) (domain.PostDetail, error)
 	FindAdminDetailByID(ctx context.Context, workspaceID, postID uuid.UUID, viewerID *uuid.UUID) (domain.PostDetail, error)
@@ -120,6 +123,53 @@ type AttachmentRepository interface {
 type EmailUnsubscribeRepository interface {
 	Unsubscribe(ctx context.Context, workspaceID, userID uuid.UUID) (domain.UnsubscribeResult, error)
 	IsUnsubscribed(ctx context.Context, workspaceID, userID uuid.UUID) (bool, error)
+}
+
+// ChangelogCursor holds opaque keyset pagination coordinates for deterministic changelog listing.
+type ChangelogCursor struct {
+	SortTime time.Time `json:"t"`
+	ID       uuid.UUID `json:"id"`
+}
+
+// ChangelogListFilter specifies tenant-scoped filtering and cursor pagination for changelogs.
+type ChangelogListFilter struct {
+	WorkspaceID uuid.UUID
+	Label       string
+	Status      string // "all", "draft", "published" (admin only; public always enforces published)
+	Limit       int
+	Cursor      *ChangelogCursor
+	PublicOnly  bool
+}
+
+// ChangelogListPage returns one cursor-paginated slice of changelogs.
+type ChangelogListPage struct {
+	Items      []domain.ChangelogItem
+	NextCursor *ChangelogCursor
+	HasNext    bool
+}
+
+// ChangelogUpdateParams holds partial admin updates to a changelog entry.
+type ChangelogUpdateParams struct {
+	WorkspaceID      uuid.UUID
+	ChangelogID      uuid.UUID
+	Title            *string
+	ContentMD        *string
+	CoverImageURL    *string
+	Labels           *[]string
+	SetPublishedAt   bool
+	PublishedAt      *time.Time
+	ReplacePostLinks bool
+	LinkedPostIDs    []uuid.UUID
+}
+
+// ChangelogRepository manages tenant-scoped changelog entries and changelog_posts links.
+type ChangelogRepository interface {
+	List(ctx context.Context, filter ChangelogListFilter) (ChangelogListPage, error)
+	FindPublicBySlug(ctx context.Context, workspaceID uuid.UUID, slug string) (domain.ChangelogItem, error)
+	FindAdminByID(ctx context.Context, workspaceID, changelogID uuid.UUID) (domain.ChangelogItem, error)
+	Create(ctx context.Context, entry domain.Changelog, linkedPostIDs []uuid.UUID) (domain.ChangelogItem, error)
+	Update(ctx context.Context, params ChangelogUpdateParams) (domain.ChangelogItem, error)
+	Delete(ctx context.Context, workspaceID, changelogID uuid.UUID) error
 }
 
 // JobRepository manages PostgreSQL SKIP LOCKED background jobs and notification recipient lookups.

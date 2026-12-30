@@ -45,6 +45,9 @@ func TestLoadFromLookup_Defaults(t *testing.T) {
 	if cfg.APIBaseURL != "http://localhost:8080" {
 		t.Fatalf("unexpected APIBaseURL default: %q", cfg.APIBaseURL)
 	}
+	if cfg.PrimaryDomain != "roadko.com" || cfg.CustomDomainCNAMETarget != "cname.roadko.com" {
+		t.Fatalf("unexpected domain defaults: primary=%q cname=%q", cfg.PrimaryDomain, cfg.CustomDomainCNAMETarget)
+	}
 	if cfg.R2Configured() {
 		t.Fatal("expected R2Configured=false by default")
 	}
@@ -63,8 +66,10 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 		"AUTO_MIGRATE":         "true",
 		"CORS_ALLOWED_ORIGINS": "https://roadko.com, https://app.roadko.com",
 		"SESSION_SECRET":       "0123456789abcdef0123456789abcdef0123456789abcdef",
-		"APP_BASE_URL":         "https://roadko.com/",
-		"API_BASE_URL":         "https://api.roadko.com/",
+		"APP_BASE_URL":               "https://roadko.com/",
+		"API_BASE_URL":               "https://api.roadko.com/",
+		"PRIMARY_DOMAIN":             "RoadKo.io.",
+		"CUSTOM_DOMAIN_CNAME_TARGET": "custom.RoadKo.io.",
 		"GOOGLE_CLIENT_ID":     "client-123.apps.googleusercontent.com",
 		"RESEND_API_KEY":       "re_live_123",
 		"EMAIL_FROM":           "RoadKo <auth@roadko.com>",
@@ -92,6 +97,9 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 	}
 	if cfg.AppBaseURL != "https://roadko.com" || cfg.APIBaseURL != "https://api.roadko.com" {
 		t.Fatalf("expected trimmed URLs, got app=%q api=%q", cfg.AppBaseURL, cfg.APIBaseURL)
+	}
+	if cfg.PrimaryDomain != "roadko.io" || cfg.CustomDomainCNAMETarget != "custom.roadko.io" {
+		t.Fatalf("unexpected domain overrides: primary=%q cname=%q", cfg.PrimaryDomain, cfg.CustomDomainCNAMETarget)
 	}
 	if !cfg.R2Configured() || cfg.R2PublicBaseURL != "https://cdn.roadko.com" {
 		t.Fatalf("expected R2 configured with trimmed public url, got %+v", cfg)
@@ -190,6 +198,20 @@ func TestLoadFromLookup_ValidationErrors(t *testing.T) {
 			env: map[string]string{
 				"DATABASE_URL":       "postgres://localhost/roadko",
 				"WORKER_CONCURRENCY": "0",
+			},
+		},
+		{
+			name: "invalid PRIMARY_DOMAIN",
+			env: map[string]string{
+				"DATABASE_URL":   "postgres://localhost/roadko",
+				"PRIMARY_DOMAIN": "https://roadko.com",
+			},
+		},
+		{
+			name: "invalid CUSTOM_DOMAIN_CNAME_TARGET",
+			env: map[string]string{
+				"DATABASE_URL":               "postgres://localhost/roadko",
+				"CUSTOM_DOMAIN_CNAME_TARGET": "localhost",
 			},
 		},
 	}

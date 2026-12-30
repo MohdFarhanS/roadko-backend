@@ -13,6 +13,8 @@ var (
 	ErrReservedSlug          = errors.New("slug is reserved")
 	ErrSlugTaken             = errors.New("workspace slug is already taken")
 	ErrBoardSlugTaken        = errors.New("board slug already exists in this workspace")
+	ErrDomainTaken           = errors.New("custom domain is already claimed by another workspace")
+	ErrInvalidLinkedPost     = errors.New("one or more linked post IDs do not belong to this workspace")
 	ErrPostMerged            = errors.New("post has been merged into another post")
 	ErrProviderNotConfigured = errors.New("authentication provider is not configured")
 )

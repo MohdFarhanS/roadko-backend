@@ -85,6 +85,36 @@ func (r *memWorkspaceRepo) FindBySlug(_ context.Context, slug string) (domain.Wo
 	return domain.Workspace{}, domain.ErrNotFound
 }
 
+func (r *memWorkspaceRepo) FindByVerifiedCustomDomain(_ context.Context, customDomain string) (domain.Workspace, error) {
+	for _, ws := range r.workspaces {
+		if ws.CustomDomain != nil && ws.CustomDomainVerified && strings.EqualFold(*ws.CustomDomain, customDomain) {
+			return ws, nil
+		}
+	}
+	return domain.Workspace{}, domain.ErrNotFound
+}
+
+func (r *memWorkspaceRepo) UpdateCustomDomain(_ context.Context, workspaceID uuid.UUID, customDomain *string, verified bool) (domain.Workspace, error) {
+	ws, ok := r.workspaces[workspaceID]
+	if !ok {
+		return domain.Workspace{}, domain.ErrNotFound
+	}
+	if !ws.Plan.AllowsCustomDomain() {
+		return domain.Workspace{}, domain.ErrPlanLimitExceeded
+	}
+	if customDomain != nil {
+		for id, other := range r.workspaces {
+			if id != workspaceID && other.CustomDomain != nil && strings.EqualFold(*other.CustomDomain, *customDomain) {
+				return domain.Workspace{}, domain.ErrDomainTaken
+			}
+		}
+	}
+	ws.CustomDomain = customDomain
+	ws.CustomDomainVerified = verified
+	r.workspaces[workspaceID] = ws
+	return ws, nil
+}
+
 func (r *memWorkspaceRepo) GetMemberRole(_ context.Context, workspaceID, userID uuid.UUID) (domain.MemberRole, error) {
 	m, ok := r.members[workspaceID]
 	if !ok {
