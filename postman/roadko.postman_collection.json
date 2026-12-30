@@ -348,6 +348,299 @@
           }
         }
       ]
+    },
+    {
+      "name": "Posts, Voting & Comments",
+      "item": [
+        {
+          "name": "Create Post",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "if (json && json.data) {",
+                  "    pm.environment.set('post_id', json.data.id);",
+                  "    pm.environment.set('post_slug', json.data.slug);",
+                  "    pm.test('Author auto-upvoted', function () {",
+                  "        pm.expect(json.data.vote_count).to.eql(1);",
+                  "        pm.expect(json.data.viewer_voted).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"board_id\": \"{{board_id}}\",\n  \"title\": \"Dark Mode Support\",\n  \"description\": \"Add system-aware dark theme toggle across public board and admin dashboard.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts"]
+            }
+          }
+        },
+        {
+          "name": "Create Duplicate Post (For Merge Test)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "if (json && json.data) {",
+                  "    pm.environment.set('duplicate_post_id', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"board_id\": \"{{board_id}}\",\n  \"title\": \"Dark Theme Option\",\n  \"description\": \"Please support dark theme for night usage.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts"]
+            }
+          }
+        },
+        {
+          "name": "List Public Posts",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/posts?sort=-votes&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "posts"],
+              "query": [
+                { "key": "sort", "value": "-votes" },
+                { "key": "limit", "value": "20" }
+              ]
+            },
+            "description": "Supports optional query params: board, status, sort (-votes, -created_at, trending), q, limit, cursor. Pass Authorization Bearer header optionally to populate viewer_voted."
+          }
+        },
+        {
+          "name": "Find Similar Posts (pg_trgm)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/posts/similar?q=dark+mdoe",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "posts", "similar"],
+              "query": [
+                { "key": "q", "value": "dark mdoe" }
+              ]
+            },
+            "description": "Returns up to 3 similar public posts via PostgreSQL pg_trgm when query has at least 4 characters."
+          }
+        },
+        {
+          "name": "Get Public Post Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/posts/{{post_slug}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "posts", "{{post_slug}}"]
+            }
+          }
+        },
+        {
+          "name": "List Admin Posts",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts?include_hidden=true&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts"],
+              "query": [
+                { "key": "include_hidden", "value": "true" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Admin Post Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Upvote Post (Idempotent)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}/vote",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}", "vote"]
+            }
+          }
+        },
+        {
+          "name": "Unvote Post (Idempotent)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}/vote",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}", "vote"]
+            }
+          }
+        },
+        {
+          "name": "Add Public Comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Would love automatic OS dark mode detection!\",\n  \"is_internal\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}/comments",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}", "comments"]
+            }
+          }
+        },
+        {
+          "name": "Add Internal Admin Note",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Internal triage: targeting v1.1 design sprint.\",\n  \"is_internal\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}/comments",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}", "comments"]
+            }
+          }
+        },
+        {
+          "name": "Update Post (Admin Status / GitHub URL / Hide)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"planned\",\n  \"github_url\": \"https://github.com/roadko/roadko-backend/issues/12\",\n  \"is_hidden\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}"]
+            },
+            "description": "Admin-only update. Changing status to planned or shipped atomically enqueues a voter notification job in background_jobs."
+          }
+        },
+        {
+          "name": "Merge Duplicate Post (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target_post_id\": \"{{post_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{duplicate_post_id}}/merge",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{duplicate_post_id}}", "merge"]
+            }
+          }
+        },
+        {
+          "name": "Delete Post (Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/posts/{{post_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "posts", "{{post_id}}"]
+            }
+          }
+        }
+      ]
     }
   ]
 }

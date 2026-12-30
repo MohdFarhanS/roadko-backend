@@ -15,6 +15,7 @@ var (
 	boardSlugRegex     = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$`)
 	hexColorRegex      = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 	nonSlugCharsRegex  = regexp.MustCompile(`[^a-z0-9]+`)
+	githubIssuePRRegex = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[1-9][0-9]*$`)
 )
 
 // FieldViolation represents a single field-level validation error.
@@ -95,6 +96,20 @@ func validateOptionalHTTPURL(raw string) (string, bool) {
 	}
 	parsed, err := url.Parse(trimmed)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return "", false
+	}
+	return trimmed, true
+}
+
+func validateOptionalGitHubURL(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", true
+	}
+	if len(trimmed) > 512 || strings.Contains(trimmed, "..") {
+		return "", false
+	}
+	if !githubIssuePRRegex.MatchString(trimmed) {
 		return "", false
 	}
 	return trimmed, true

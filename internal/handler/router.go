@@ -22,8 +22,10 @@ type RouterDeps struct {
 	Tokens             *auth.TokenManager
 	AuthService        *service.AuthService
 	WorkspaceService   *service.WorkspaceService
+	PostService        *service.PostService
 	MagicLinkLimiter   *appmw.RateLimiter
 	PublicLimiter      *appmw.RateLimiter
+	AuthLimiter        *appmw.RateLimiter
 }
 
 // NewRouter constructs the chi/v5 router with core middleware and /api/v1 routes.
@@ -53,6 +55,10 @@ func NewRouter(deps RouterDeps) chi.Router {
 	if publicLimiter == nil {
 		publicLimiter = appmw.NewRateLimiter(60, time.Minute)
 	}
+	authLimiter := deps.AuthLimiter
+	if authLimiter == nil {
+		authLimiter = appmw.NewRateLimiter(120, time.Minute)
+	}
 
 	healthHandler := NewHealthHandler(deps.DB)
 
@@ -67,28 +73,58 @@ func NewRouter(deps RouterDeps) chi.Router {
 				r.Post("/google", authHandler.GoogleAuth)
 			})
 
-			r.With(appmw.RequireAuth(deps.Tokens)).Get("/me", authHandler.Me)
+			r.With(appmw.RequireAuth(deps.Tokens), authLimiter.UserOrIPMiddleware()).Get("/me", authHandler.Me)
 		}
 
-		if deps.WorkspaceService != nil {
-			wsHandler := NewWorkspaceHandler(deps.WorkspaceService, deps.Logger)
-			boardHandler := NewBoardHandler(deps.WorkspaceService, deps.Logger)
-
+		if deps.WorkspaceService != nil || deps.PostService != nil {
 			r.Route("/public", func(r chi.Router) {
 				r.Use(publicLimiter.Middleware())
-				r.Get("/workspaces/{slug}/boards", boardHandler.ListPublic)
+				r.Use(appmw.OptionalAuth(deps.Tokens))
+
+				if deps.WorkspaceService != nil {
+					boardHandler := NewBoardHandler(deps.WorkspaceService, deps.Logger)
+					r.Get("/workspaces/{slug}/boards", boardHandler.ListPublic)
+				}
+				if deps.PostService != nil {
+					postHandler := NewPostHandler(deps.PostService, deps.Logger)
+					r.Get("/workspaces/{slug}/posts", postHandler.ListPublic)
+					r.Get("/workspaces/{slug}/posts/similar", postHandler.FindSimilar)
+					r.Get("/workspaces/{slug}/posts/{postSlug}", postHandler.GetPublicDetail)
+				}
 			})
 
 			r.Group(func(r chi.Router) {
 				r.Use(appmw.RequireAuth(deps.Tokens))
-				r.Post("/workspaces", wsHandler.Create)
+				r.Use(authLimiter.UserOrIPMiddleware())
+
+				if deps.WorkspaceService != nil {
+					wsHandler := NewWorkspaceHandler(deps.WorkspaceService, deps.Logger)
+					r.Post("/workspaces", wsHandler.Create)
+				}
+
 				r.Route("/workspaces/{wid}", func(r chi.Router) {
-					r.Get("/", wsHandler.Get)
-					r.Patch("/", wsHandler.Update)
-					r.Get("/boards", boardHandler.List)
-					r.Post("/boards", boardHandler.Create)
-					r.Patch("/boards/{bid}", boardHandler.Update)
-					r.Delete("/boards/{bid}", boardHandler.Delete)
+					if deps.WorkspaceService != nil {
+						wsHandler := NewWorkspaceHandler(deps.WorkspaceService, deps.Logger)
+						boardHandler := NewBoardHandler(deps.WorkspaceService, deps.Logger)
+						r.Get("/", wsHandler.Get)
+						r.Patch("/", wsHandler.Update)
+						r.Get("/boards", boardHandler.List)
+						r.Post("/boards", boardHandler.Create)
+						r.Patch("/boards/{bid}", boardHandler.Update)
+						r.Delete("/boards/{bid}", boardHandler.Delete)
+					}
+					if deps.PostService != nil {
+						postHandler := NewPostHandler(deps.PostService, deps.Logger)
+						r.Get("/posts", postHandler.ListAdmin)
+						r.Post("/posts", postHandler.Create)
+						r.Get("/posts/{pid}", postHandler.GetAdminDetail)
+						r.Patch("/posts/{pid}", postHandler.UpdateAdmin)
+						r.Delete("/posts/{pid}", postHandler.Delete)
+						r.Put("/posts/{pid}/vote", postHandler.Upvote)
+						r.Delete("/posts/{pid}/vote", postHandler.Unvote)
+						r.Post("/posts/{pid}/comments", postHandler.CreateComment)
+						r.Post("/posts/{pid}/merge", postHandler.Merge)
+					}
 				})
 			})
 		}

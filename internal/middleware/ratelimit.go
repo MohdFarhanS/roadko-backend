@@ -50,12 +50,28 @@ func (rl *RateLimiter) WithClock(now func() time.Time) *RateLimiter {
 	return rl
 }
 
-// Middleware returns a chi-compatible HTTP middleware enforcing the configured rate limit.
+// Middleware returns a chi-compatible HTTP middleware enforcing the configured per-IP rate limit.
 func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
+	return rl.middlewareWithKey(func(r *http.Request) string {
+		return "ip:" + clientIP(r)
+	})
+}
+
+// UserOrIPMiddleware enforces the configured rate limit keyed by authenticated user ID when present, falling back to IP.
+func (rl *RateLimiter) UserOrIPMiddleware() func(http.Handler) http.Handler {
+	return rl.middlewareWithKey(func(r *http.Request) string {
+		if claims, ok := ClaimsFromContext(r.Context()); ok {
+			return "user:" + claims.UserID.String()
+		}
+		return "ip:" + clientIP(r)
+	})
+}
+
+func (rl *RateLimiter) middlewareWithKey(keyFn func(*http.Request) string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip := clientIP(r)
-			allowed, remaining, resetAt := rl.allow(ip)
+			key := keyFn(r)
+			allowed, remaining, resetAt := rl.allow(key)
 
 			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rl.limit))
 			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))

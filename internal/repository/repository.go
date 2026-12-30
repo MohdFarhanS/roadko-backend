@@ -46,3 +46,66 @@ type BoardRepository interface {
 	Update(ctx context.Context, board domain.Board) (domain.Board, error)
 	Delete(ctx context.Context, workspaceID, boardID uuid.UUID) error
 }
+
+// PostCursor holds opaque keyset pagination coordinates for deterministic post listing.
+type PostCursor struct {
+	Sort          domain.PostSort `json:"s"`
+	VoteCount     int             `json:"v,omitempty"`
+	TrendingScore int64           `json:"t,omitempty"`
+	CreatedAt     time.Time       `json:"c"`
+	ID            uuid.UUID       `json:"id"`
+}
+
+// PostListFilter specifies tenant-scoped filtering, sorting, and cursor pagination parameters.
+type PostListFilter struct {
+	WorkspaceID   uuid.UUID
+	BoardID       *uuid.UUID
+	BoardSlug     string
+	Statuses      []domain.PostStatus
+	Query         string
+	Sort          domain.PostSort
+	Limit         int
+	Cursor        *PostCursor
+	ViewerID      *uuid.UUID
+	PublicOnly    bool
+	IncludeHidden bool
+	IncludeMerged bool
+}
+
+// PostListPage returns one cursor-paginated slice of posts.
+type PostListPage struct {
+	Items      []domain.PostItem
+	NextCursor *PostCursor
+	HasNext    bool
+}
+
+// PostUpdateParams holds partial admin updates to a post.
+type PostUpdateParams struct {
+	WorkspaceID uuid.UUID
+	PostID      uuid.UUID
+	BoardID     *uuid.UUID
+	Title       *string
+	Description *string
+	Status      *domain.PostStatus
+	GitHubURL   *string
+	IsHidden    *bool
+}
+
+// PostRepository manages tenant-scoped feedback posts, atomic voting, pg_trgm search, and admin merge.
+type PostRepository interface {
+	List(ctx context.Context, filter PostListFilter) (PostListPage, error)
+	FindSimilar(ctx context.Context, workspaceID uuid.UUID, query string, limit int) ([]domain.SimilarPost, error)
+	FindPublicDetailBySlug(ctx context.Context, workspaceID uuid.UUID, postSlug string, viewerID *uuid.UUID) (domain.PostDetail, error)
+	FindAdminDetailByID(ctx context.Context, workspaceID, postID uuid.UUID, viewerID *uuid.UUID) (domain.PostDetail, error)
+	CreateWithAutoVote(ctx context.Context, post domain.Post, isAdmin bool) (domain.PostItem, error)
+	Upvote(ctx context.Context, workspaceID, postID, userID uuid.UUID, isAdmin bool) (domain.VoteResult, error)
+	Unvote(ctx context.Context, workspaceID, postID, userID uuid.UUID, isAdmin bool) error
+	UpdateAdmin(ctx context.Context, params PostUpdateParams, viewerID *uuid.UUID) (domain.PostItem, error)
+	Merge(ctx context.Context, workspaceID, sourcePostID, targetPostID uuid.UUID, viewerID *uuid.UUID) (domain.MergePostResult, error)
+	Delete(ctx context.Context, workspaceID, postID uuid.UUID) error
+}
+
+// CommentRepository manages tenant-scoped post comments and internal admin notes.
+type CommentRepository interface {
+	Create(ctx context.Context, comment domain.Comment, isAdmin bool) (domain.CommentItem, error)
+}

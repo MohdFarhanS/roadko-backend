@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/roadko/roadko-backend/internal/auth"
 	appmw "github.com/roadko/roadko-backend/internal/middleware"
 )
 
@@ -61,5 +64,50 @@ func TestRateLimiter_EnforcesLimitAndResetsWindow(t *testing.T) {
 	h.ServeHTTP(afterRec, afterReset)
 	if afterRec.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 after window reset, got %d", afterRec.Code)
+	}
+}
+
+func TestRateLimiter_UserOrIPMiddleware_IsolatesByUserID(t *testing.T) {
+	tokens, err := auth.NewTokenManager("0123456789abcdef0123456789abcdef0123456789abcdef", time.Hour)
+	if err != nil {
+		t.Fatalf("NewTokenManager: %v", err)
+	}
+
+	u1JWT, _, _ := tokens.Issue(uuid.New(), "u1@acme.com")
+	u2JWT, _, _ := tokens.Issue(uuid.New(), "u2@acme.com")
+
+	limiter := appmw.NewRateLimiter(2, time.Minute)
+	h := appmw.RequireAuth(tokens)(limiter.UserOrIPMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+
+	// User 1 uses 2 requests from the same corporate NAT IP -> 3rd gets 429
+	for i := range 2 {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/workspaces/w/posts/p/vote", nil)
+		req.RemoteAddr = "198.51.100.1:40000"
+		req.Header.Set("Authorization", "Bearer "+u1JWT)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("u1 req %d: expected 200, got %d", i+1, rec.Code)
+		}
+	}
+	req3 := httptest.NewRequest(http.MethodPut, "/api/v1/workspaces/w/posts/p/vote", nil)
+	req3.RemoteAddr = "198.51.100.1:40001"
+	req3.Header.Set("Authorization", "Bearer "+u1JWT)
+	rec3 := httptest.NewRecorder()
+	h.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusTooManyRequests {
+		t.Fatalf("u1 req 3: expected 429, got %d", rec3.Code)
+	}
+
+	// User 2 behind the exact same IP still has their full quota
+	reqU2 := httptest.NewRequest(http.MethodPut, "/api/v1/workspaces/w/posts/p/vote", nil)
+	reqU2.RemoteAddr = "198.51.100.1:40002"
+	reqU2.Header.Set("Authorization", "Bearer "+u2JWT)
+	recU2 := httptest.NewRecorder()
+	h.ServeHTTP(recU2, reqU2)
+	if recU2.Code != http.StatusOK {
+		t.Fatalf("u2 req 1 on same IP: expected 200, got %d", recU2.Code)
 	}
 }

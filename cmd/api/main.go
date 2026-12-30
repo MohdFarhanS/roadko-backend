@@ -63,6 +63,8 @@ func main() {
 	magicLinkRepo := postgres.NewMagicLinkRepo(db.Pool())
 	workspaceRepo := postgres.NewWorkspaceRepo(db.Pool())
 	boardRepo := postgres.NewBoardRepo(db.Pool())
+	postRepo := postgres.NewPostRepo(db.Pool())
+	commentRepo := postgres.NewCommentRepo(db.Pool())
 
 	emailDriver := mailer.New(cfg.ResendAPIKey, cfg.EmailFrom, cfg.AppEnv, logger)
 	googleVerifier := auth.NewHTTPGoogleVerifier(cfg.GoogleClientID, nil)
@@ -78,6 +80,7 @@ func main() {
 		MagicLinkTTL:   cfg.MagicLinkTTL,
 	})
 	workspaceService := service.NewWorkspaceService(workspaceRepo, boardRepo)
+	postService := service.NewPostService(workspaceRepo, postRepo, commentRepo)
 
 	router := handler.NewRouter(handler.RouterDeps{
 		Logger:             logger,
@@ -86,6 +89,7 @@ func main() {
 		Tokens:             tokenManager,
 		AuthService:        authService,
 		WorkspaceService:   workspaceService,
+		PostService:        postService,
 	})
 
 	srv := &http.Server{

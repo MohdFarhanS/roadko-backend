@@ -39,7 +39,25 @@ func RequireAuth(tokens *auth.TokenManager) func(http.Handler) http.Handler {
 	}
 }
 
-// ClaimsFromContext retrieves verified JWT claims set by RequireAuth.
+// OptionalAuth parses a Bearer JWT if present and attaches claims to context without rejecting anonymous requests.
+func OptionalAuth(tokens *auth.TokenManager) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tokens != nil {
+				header := strings.TrimSpace(r.Header.Get("Authorization"))
+				if len(header) >= 8 && strings.EqualFold(header[:7], "Bearer ") {
+					rawToken := strings.TrimSpace(header[7:])
+					if claims, err := tokens.Verify(rawToken); err == nil {
+						r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, claims))
+					}
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ClaimsFromContext retrieves verified JWT claims set by RequireAuth or OptionalAuth.
 func ClaimsFromContext(ctx context.Context) (auth.Claims, bool) {
 	claims, ok := ctx.Value(authContextKey{}).(auth.Claims)
 	return claims, ok

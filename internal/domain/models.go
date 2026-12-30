@@ -106,6 +106,20 @@ func (s PostStatus) TriggersVoterEmail() bool {
 	return s == PostStatusPlanned || s == PostStatusShipped
 }
 
+type PostSort string
+
+const (
+	PostSortVotes    PostSort = "-votes"
+	PostSortNewest   PostSort = "-created_at"
+	PostSortTrending PostSort = "trending"
+)
+
+func (s PostSort) IsValid() bool {
+	return s == PostSortVotes || s == PostSortNewest || s == PostSortTrending
+}
+
+const JobTypePostStatusNotification = "post_status_notification"
+
 type BillingProvider string
 
 const (
@@ -288,4 +302,88 @@ type BackgroundJob struct {
 	RunAfter  time.Time       `json:"run_after"`
 	LastError string          `json:"last_error"`
 	CreatedAt time.Time       `json:"created_at"`
+}
+
+// AuthorSummary exposes non-sensitive public author info (never leaks email).
+type AuthorSummary struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	AvatarURL string    `json:"avatar_url"`
+	IsAdmin   bool      `json:"is_admin"`
+}
+
+// PostItem is the enriched post representation returned by public and admin endpoints.
+type PostItem struct {
+	ID              uuid.UUID     `json:"id"`
+	WorkspaceID     uuid.UUID     `json:"workspace_id"`
+	BoardID         uuid.UUID     `json:"board_id"`
+	BoardName       string        `json:"board_name"`
+	BoardSlug       string        `json:"board_slug"`
+	Author          AuthorSummary `json:"author"`
+	Title           string        `json:"title"`
+	Slug            string        `json:"slug"`
+	Description     string        `json:"description"`
+	Status          PostStatus    `json:"status"`
+	GitHubURL       string        `json:"github_url"`
+	IsHidden        bool          `json:"is_hidden"`
+	VoteCount       int           `json:"vote_count"`
+	CommentCount    int           `json:"comment_count"`
+	ViewerVoted     bool          `json:"viewer_voted"`
+	MergedIntoID    *uuid.UUID    `json:"merged_into_id,omitempty"`
+	MergedIntoSlug  string        `json:"merged_into_slug,omitempty"`
+	MergedIntoTitle string        `json:"merged_into_title,omitempty"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
+// SimilarPost represents a pg_trgm duplicate suggestion while drafting a new post.
+type SimilarPost struct {
+	ID         uuid.UUID  `json:"id"`
+	BoardID    uuid.UUID  `json:"board_id"`
+	BoardSlug  string     `json:"board_slug"`
+	Title      string     `json:"title"`
+	Slug       string     `json:"slug"`
+	Status     PostStatus `json:"status"`
+	VoteCount  int        `json:"vote_count"`
+	Similarity float64    `json:"similarity"`
+}
+
+// CommentItem is a post comment enriched with its author summary.
+type CommentItem struct {
+	ID          uuid.UUID     `json:"id"`
+	WorkspaceID uuid.UUID     `json:"workspace_id"`
+	PostID      uuid.UUID     `json:"post_id"`
+	Author      AuthorSummary `json:"author"`
+	Body        string        `json:"body"`
+	IsInternal  bool          `json:"is_internal"`
+	CreatedAt   time.Time     `json:"created_at"`
+}
+
+// PostDetail combines a post with its attachments and visible comments.
+type PostDetail struct {
+	Post        PostItem         `json:"post"`
+	Attachments []PostAttachment `json:"attachments"`
+	Comments    []CommentItem    `json:"comments"`
+}
+
+// VoteResult reports the updated vote state after an idempotent upvote.
+type VoteResult struct {
+	PostID      uuid.UUID `json:"post_id"`
+	VoteCount   int       `json:"vote_count"`
+	ViewerVoted bool      `json:"viewer_voted"`
+}
+
+// MergePostResult reports the target post and vote transfer summary after an admin merge.
+type MergePostResult struct {
+	TargetPost       PostItem  `json:"target_post"`
+	MergedPostID     uuid.UUID `json:"merged_post_id"`
+	TransferredVotes int       `json:"transferred_votes"`
+}
+
+// PostStatusNotificationPayload is persisted in background_jobs when a post transitions to planned/shipped.
+type PostStatusNotificationPayload struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	PostID      uuid.UUID  `json:"post_id"`
+	OldStatus   PostStatus `json:"old_status"`
+	NewStatus   PostStatus `json:"new_status"`
 }
