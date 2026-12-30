@@ -3,10 +3,16 @@ package domain
 import "errors"
 
 var (
-	ErrNotFound          = errors.New("resource not found")
-	ErrConflict          = errors.New("resource conflict")
-	ErrForbidden         = errors.New("forbidden")
-	ErrUnauthorized      = errors.New("unauthorized")
-	ErrValidation        = errors.New("validation failed")
-	ErrPlanLimitExceeded = errors.New("plan limit exceeded")
+	ErrNotFound              = errors.New("resource not found")
+	ErrConflict              = errors.New("resource conflict")
+	ErrForbidden             = errors.New("forbidden")
+	ErrUnauthorized          = errors.New("unauthorized")
+	ErrValidation            = errors.New("validation failed")
+	ErrPlanLimitExceeded     = errors.New("plan limit exceeded")
+	ErrInvalidToken          = errors.New("invalid or expired token")
+	ErrReservedSlug          = errors.New("slug is reserved")
+	ErrSlugTaken             = errors.New("workspace slug is already taken")
+	ErrBoardSlugTaken        = errors.New("board slug already exists in this workspace")
+	ErrProviderNotConfigured = errors.New("authentication provider is not configured")
 )
+

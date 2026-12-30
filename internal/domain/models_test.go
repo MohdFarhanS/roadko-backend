@@ -22,6 +22,9 @@ func TestWorkspacePlanRules(t *testing.T) {
 	if domain.PlanFree.MaxBoards() != 2 || domain.PlanPro.MaxBoards() != 0 {
 		t.Fatalf("unexpected board limits: free=%d pro=%d", domain.PlanFree.MaxBoards(), domain.PlanPro.MaxBoards())
 	}
+	if domain.PlanFree.MaxWorkspaces() != 1 || domain.PlanPro.MaxWorkspaces() != 1 || domain.PlanGrowth.MaxWorkspaces() != 3 {
+		t.Fatalf("unexpected workspace limits: free=%d pro=%d growth=%d", domain.PlanFree.MaxWorkspaces(), domain.PlanPro.MaxWorkspaces(), domain.PlanGrowth.MaxWorkspaces())
+	}
 	if domain.PlanFree.MaxAttachmentsPerPost() != 2 || domain.PlanPro.MaxAttachmentsPerPost() != 5 {
 		t.Fatalf("unexpected attachment limits: free=%d pro=%d", domain.PlanFree.MaxAttachmentsPerPost(), domain.PlanPro.MaxAttachmentsPerPost())
 	}

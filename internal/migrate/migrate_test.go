@@ -70,13 +70,13 @@ func TestMigration000001_UpConstraintsAndDown(t *testing.T) {
 		t.Fatalf("NewRunner failed: %v", err)
 	}
 
-	// 1. Apply Up migration
+	// 1. Apply Up migrations (000001_init + 000002_magic_links)
 	applied, err := runner.Up(ctx)
 	if err != nil {
 		t.Fatalf("Up failed: %v", err)
 	}
-	if applied != 1 {
-		t.Fatalf("expected 1 applied migration, got %d", applied)
+	if applied != 2 {
+		t.Fatalf("expected 2 applied migrations, got %d", applied)
 	}
 
 	// 2. Re-running Up must be idempotent (0 new migrations)
@@ -88,7 +88,7 @@ func TestMigration000001_UpConstraintsAndDown(t *testing.T) {
 		t.Fatalf("expected 0 newly applied migrations on repeat Up, got %d", reapplied)
 	}
 
-	// 3. Verify all 14 domain tables exist
+	// 3. Verify all 15 domain tables exist
 	expectedTables := []string{
 		"users",
 		"workspaces",
@@ -104,6 +104,7 @@ func TestMigration000001_UpConstraintsAndDown(t *testing.T) {
 		"subscriptions",
 		"webhook_events",
 		"background_jobs",
+		"magic_link_tokens",
 	}
 	for _, table := range expectedTables {
 		var exists bool
@@ -239,13 +240,13 @@ func TestMigration000001_UpConstraintsAndDown(t *testing.T) {
 		t.Fatalf("rollback skip locked tx: %v", err)
 	}
 
-	// 6. Roll back Down migration cleanly
+	// 6. Roll back Down migrations cleanly
 	rolledBack, err := runner.Down(ctx, 0)
 	if err != nil {
 		t.Fatalf("Down failed: %v", err)
 	}
-	if rolledBack != 1 {
-		t.Fatalf("expected 1 rolled back migration, got %d", rolledBack)
+	if rolledBack != 2 {
+		t.Fatalf("expected 2 rolled back migrations, got %d", rolledBack)
 	}
 
 	for _, table := range expectedTables {
@@ -268,7 +269,7 @@ func TestMigration000001_UpConstraintsAndDown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Up after Down failed: %v", err)
 	}
-	if reup != 1 {
-		t.Fatalf("expected 1 applied migration after Down, got %d", reup)
+	if reup != 2 {
+		t.Fatalf("expected 2 applied migrations after Down, got %d", reup)
 	}
 }

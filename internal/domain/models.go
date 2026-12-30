@@ -11,6 +11,9 @@ import (
 const (
 	MaxAttachmentSizeBytes    = 5 * 1024 * 1024 // 5 MiB
 	MaxFreeBoards             = 2
+	MaxFreeWorkspaces         = 1
+	MaxProWorkspaces          = 1
+	MaxGrowthWorkspaces       = 3
 	MaxFreeAttachmentsPerPost = 2
 	MaxPaidAttachmentsPerPost = 5
 	DefaultBrandColor         = "#C2410C"
@@ -37,6 +40,17 @@ func (p WorkspacePlan) MaxBoards() int {
 		return MaxFreeBoards
 	}
 	return 0 // unlimited
+}
+
+func (p WorkspacePlan) MaxWorkspaces() int {
+	switch p {
+	case PlanGrowth:
+		return MaxGrowthWorkspaces
+	case PlanPro:
+		return MaxProWorkspaces
+	default:
+		return MaxFreeWorkspaces
+	}
 }
 
 func (p WorkspacePlan) MaxAttachmentsPerPost() int {
@@ -158,6 +172,21 @@ type WorkspaceMember struct {
 	UserID      uuid.UUID  `json:"user_id"`
 	Role        MemberRole `json:"role"`
 	CreatedAt   time.Time  `json:"created_at"`
+}
+
+type WorkspaceMembership struct {
+	Workspace Workspace  `json:"workspace"`
+	Role      MemberRole `json:"role"`
+}
+
+type MagicLinkToken struct {
+	ID         uuid.UUID  `json:"id"`
+	Email      string     `json:"email"`
+	TokenHash  string     `json:"-"`
+	RedirectTo string     `json:"redirect_to"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	UsedAt     *time.Time `json:"used_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 type Board struct {

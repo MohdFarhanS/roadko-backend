@@ -10,10 +10,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/roadko/roadko-backend/internal/auth"
 	"github.com/roadko/roadko-backend/internal/config"
 	"github.com/roadko/roadko-backend/internal/handler"
+	"github.com/roadko/roadko-backend/internal/mailer"
 	"github.com/roadko/roadko-backend/internal/migrate"
 	"github.com/roadko/roadko-backend/internal/repository/postgres"
+	"github.com/roadko/roadko-backend/internal/service"
 	"github.com/roadko/roadko-backend/migrations"
 )
 
@@ -50,10 +53,39 @@ func main() {
 		logger.Info("database migrations complete", slog.Int("applied", applied))
 	}
 
+	tokenManager, err := auth.NewTokenManager(cfg.SessionSecret, cfg.SessionTTL)
+	if err != nil {
+		logger.Error("failed to initialize token manager", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	userRepo := postgres.NewUserRepo(db.Pool())
+	magicLinkRepo := postgres.NewMagicLinkRepo(db.Pool())
+	workspaceRepo := postgres.NewWorkspaceRepo(db.Pool())
+	boardRepo := postgres.NewBoardRepo(db.Pool())
+
+	emailDriver := mailer.New(cfg.ResendAPIKey, cfg.EmailFrom, cfg.AppEnv, logger)
+	googleVerifier := auth.NewHTTPGoogleVerifier(cfg.GoogleClientID, nil)
+
+	authService := service.NewAuthService(service.AuthServiceDeps{
+		Users:          userRepo,
+		MagicLinks:     magicLinkRepo,
+		Workspaces:     workspaceRepo,
+		Tokens:         tokenManager,
+		GoogleVerifier: googleVerifier,
+		Mailer:         emailDriver,
+		AppBaseURL:     cfg.AppBaseURL,
+		MagicLinkTTL:   cfg.MagicLinkTTL,
+	})
+	workspaceService := service.NewWorkspaceService(workspaceRepo, boardRepo)
+
 	router := handler.NewRouter(handler.RouterDeps{
 		Logger:             logger,
 		DB:                 db,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+		Tokens:             tokenManager,
+		AuthService:        authService,
+		WorkspaceService:   workspaceService,
 	})
 
 	srv := &http.Server{

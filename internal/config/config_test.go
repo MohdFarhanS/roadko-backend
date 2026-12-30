@@ -36,6 +36,12 @@ func TestLoadFromLookup_Defaults(t *testing.T) {
 	if len(cfg.CORSAllowedOrigins) != 1 || cfg.CORSAllowedOrigins[0] != "http://localhost:3000" {
 		t.Fatalf("unexpected CORS defaults: %#v", cfg.CORSAllowedOrigins)
 	}
+	if len(cfg.SessionSecret) < 32 {
+		t.Fatalf("expected dev fallback session secret >= 32 chars, got %d", len(cfg.SessionSecret))
+	}
+	if cfg.AppBaseURL != "http://localhost:3000" {
+		t.Fatalf("unexpected AppBaseURL default: %q", cfg.AppBaseURL)
+	}
 }
 
 func TestLoadFromLookup_Overrides(t *testing.T) {
@@ -47,6 +53,11 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 		"DB_MIN_CONNS":         "5",
 		"AUTO_MIGRATE":         "true",
 		"CORS_ALLOWED_ORIGINS": "https://roadko.com, https://app.roadko.com",
+		"SESSION_SECRET":       "0123456789abcdef0123456789abcdef0123456789abcdef",
+		"APP_BASE_URL":         "https://roadko.com/",
+		"GOOGLE_CLIENT_ID":     "client-123.apps.googleusercontent.com",
+		"RESEND_API_KEY":       "re_live_123",
+		"EMAIL_FROM":           "RoadKo <auth@roadko.com>",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -60,6 +71,12 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 	}
 	if len(cfg.CORSAllowedOrigins) != 2 || cfg.CORSAllowedOrigins[1] != "https://app.roadko.com" {
 		t.Fatalf("unexpected CORS origins: %#v", cfg.CORSAllowedOrigins)
+	}
+	if cfg.AppBaseURL != "https://roadko.com" {
+		t.Fatalf("expected trimmed AppBaseURL, got %q", cfg.AppBaseURL)
+	}
+	if cfg.GoogleClientID != "client-123.apps.googleusercontent.com" || cfg.ResendAPIKey != "re_live_123" {
+		t.Fatalf("unexpected auth/mailer settings: %+v", cfg)
 	}
 }
 
@@ -92,6 +109,35 @@ func TestLoadFromLookup_ValidationErrors(t *testing.T) {
 			env: map[string]string{
 				"DATABASE_URL": "postgres://localhost/roadko",
 				"AUTO_MIGRATE": "sometimes",
+			},
+		},
+		{
+			name: "production missing SESSION_SECRET",
+			env: map[string]string{
+				"APP_ENV":      "production",
+				"DATABASE_URL": "postgres://localhost/roadko",
+			},
+		},
+		{
+			name: "production placeholder SESSION_SECRET",
+			env: map[string]string{
+				"APP_ENV":        "production",
+				"DATABASE_URL":   "postgres://localhost/roadko",
+				"SESSION_SECRET": "change-me-to-a-long-random-secret-at-least-32-chars",
+			},
+		},
+		{
+			name: "short SESSION_SECRET",
+			env: map[string]string{
+				"DATABASE_URL":   "postgres://localhost/roadko",
+				"SESSION_SECRET": "too-short",
+			},
+		},
+		{
+			name: "invalid APP_BASE_URL",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://localhost/roadko",
+				"APP_BASE_URL": "not-a-url",
 			},
 		},
 	}
