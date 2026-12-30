@@ -1,0 +1,21 @@
+DROP INDEX IF EXISTS idx_jobs_pending;
+DROP TABLE IF EXISTS background_jobs;
+DROP TABLE IF EXISTS webhook_events;
+DROP TABLE IF EXISTS subscriptions;
+DROP TABLE IF EXISTS email_unsubscribes;
+DROP TABLE IF EXISTS changelog_posts;
+DROP TABLE IF EXISTS changelogs;
+DROP INDEX IF EXISTS idx_comments_post_created;
+DROP TABLE IF EXISTS comments;
+DROP TABLE IF EXISTS votes;
+DROP TABLE IF EXISTS post_attachments;
+DROP INDEX IF EXISTS idx_posts_title_trgm;
+DROP INDEX IF EXISTS idx_posts_board_status_votes;
+DROP TABLE IF EXISTS posts;
+DROP TABLE IF EXISTS boards;
+DROP TABLE IF EXISTS workspace_members;
+DROP TABLE IF EXISTS workspaces;
+DROP TABLE IF EXISTS users;
+
+DROP EXTENSION IF EXISTS citext;
+DROP EXTENSION IF EXISTS pg_trgm;

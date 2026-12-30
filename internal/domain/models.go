@@ -1,0 +1,262 @@
+package domain
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const (
+	MaxAttachmentSizeBytes    = 5 * 1024 * 1024 // 5 MiB
+	MaxFreeBoards             = 2
+	MaxFreeAttachmentsPerPost = 2
+	MaxPaidAttachmentsPerPost = 5
+	DefaultBrandColor         = "#C2410C"
+)
+
+type WorkspacePlan string
+
+const (
+	PlanFree   WorkspacePlan = "free"
+	PlanPro    WorkspacePlan = "pro"
+	PlanGrowth WorkspacePlan = "growth"
+)
+
+func (p WorkspacePlan) IsValid() bool {
+	return p == PlanFree || p == PlanPro || p == PlanGrowth
+}
+
+func (p WorkspacePlan) AllowsCustomDomain() bool {
+	return p == PlanPro || p == PlanGrowth
+}
+
+func (p WorkspacePlan) MaxBoards() int {
+	if p == PlanFree {
+		return MaxFreeBoards
+	}
+	return 0 // unlimited
+}
+
+func (p WorkspacePlan) MaxAttachmentsPerPost() int {
+	if p == PlanFree {
+		return MaxFreeAttachmentsPerPost
+	}
+	return MaxPaidAttachmentsPerPost
+}
+
+type Locale string
+
+const (
+	LocaleEN Locale = "en"
+	LocaleID Locale = "id"
+)
+
+func (l Locale) IsValid() bool {
+	return l == LocaleEN || l == LocaleID
+}
+
+type MemberRole string
+
+const (
+	RoleOwner MemberRole = "owner"
+	RoleAdmin MemberRole = "admin"
+)
+
+func (r MemberRole) IsValid() bool {
+	return r == RoleOwner || r == RoleAdmin
+}
+
+type PostStatus string
+
+const (
+	PostStatusOpen        PostStatus = "open"
+	PostStatusUnderReview PostStatus = "under_review"
+	PostStatusPlanned     PostStatus = "planned"
+	PostStatusInProgress  PostStatus = "in_progress"
+	PostStatusShipped     PostStatus = "shipped"
+	PostStatusClosed      PostStatus = "closed"
+)
+
+func (s PostStatus) IsValid() bool {
+	switch s {
+	case PostStatusOpen, PostStatusUnderReview, PostStatusPlanned, PostStatusInProgress, PostStatusShipped, PostStatusClosed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s PostStatus) TriggersVoterEmail() bool {
+	return s == PostStatusPlanned || s == PostStatusShipped
+}
+
+type BillingProvider string
+
+const (
+	ProviderPaddle   BillingProvider = "paddle"
+	ProviderMidtrans BillingProvider = "midtrans"
+)
+
+type SubscriptionStatus string
+
+const (
+	SubStatusActive   SubscriptionStatus = "active"
+	SubStatusPastDue  SubscriptionStatus = "past_due"
+	SubStatusCanceled SubscriptionStatus = "canceled"
+	SubStatusExpired  SubscriptionStatus = "expired"
+)
+
+type JobStatus string
+
+const (
+	JobStatusPending    JobStatus = "pending"
+	JobStatusProcessing JobStatus = "processing"
+	JobStatusDone       JobStatus = "done"
+	JobStatusFailed     JobStatus = "failed"
+)
+
+var reservedWorkspaceSlugs = map[string]struct{}{
+	"app": {}, "api": {}, "www": {}, "admin": {}, "status": {},
+	"docs": {}, "help": {}, "support": {}, "billing": {}, "auth": {},
+	"static": {}, "cdn": {}, "widget": {}, "mail": {}, "blog": {},
+}
+
+// IsReservedWorkspaceSlug returns true when slug collides with RoadKo platform subdomains.
+func IsReservedWorkspaceSlug(slug string) bool {
+	_, reserved := reservedWorkspaceSlugs[strings.ToLower(strings.TrimSpace(slug))]
+	return reserved
+}
+
+type User struct {
+	ID              uuid.UUID  `json:"id"`
+	Email           string     `json:"email"`
+	Name            string     `json:"name"`
+	AvatarURL       string     `json:"avatar_url"`
+	GoogleSub       *string    `json:"-"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type Workspace struct {
+	ID                   uuid.UUID     `json:"id"`
+	Name                 string        `json:"name"`
+	Slug                 string        `json:"slug"`
+	CustomDomain         *string       `json:"custom_domain,omitempty"`
+	CustomDomainVerified bool          `json:"custom_domain_verified"`
+	BrandColor           string        `json:"brand_color"`
+	LogoURL              string        `json:"logo_url"`
+	Plan                 WorkspacePlan `json:"plan"`
+	LocaleDefault        Locale        `json:"locale_default"`
+	CreatedAt            time.Time     `json:"created_at"`
+	UpdatedAt            time.Time     `json:"updated_at"`
+}
+
+type WorkspaceMember struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	UserID      uuid.UUID  `json:"user_id"`
+	Role        MemberRole `json:"role"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+type Board struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Name        string    `json:"name"`
+	Slug        string    `json:"slug"`
+	Description string    `json:"description"`
+	IsPublic    bool      `json:"is_public"`
+	Position    int       `json:"position"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type Post struct {
+	ID           uuid.UUID  `json:"id"`
+	WorkspaceID  uuid.UUID  `json:"workspace_id"`
+	BoardID      uuid.UUID  `json:"board_id"`
+	AuthorID     uuid.UUID  `json:"author_id"`
+	Title        string     `json:"title"`
+	Slug         string     `json:"slug"`
+	Description  string     `json:"description"`
+	Status       PostStatus `json:"status"`
+	GitHubURL    string     `json:"github_url"`
+	IsHidden     bool       `json:"is_hidden"`
+	VoteCount    int        `json:"vote_count"`
+	CommentCount int        `json:"comment_count"`
+	MergedIntoID *uuid.UUID `json:"merged_into_id,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+type PostAttachment struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	PostID      uuid.UUID `json:"post_id"`
+	R2Key       string    `json:"-"`
+	PublicURL   string    `json:"public_url"`
+	ContentType string    `json:"content_type"`
+	SizeBytes   int       `json:"size_bytes"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type Vote struct {
+	PostID      uuid.UUID `json:"post_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type Comment struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	PostID      uuid.UUID `json:"post_id"`
+	AuthorID    uuid.UUID `json:"author_id"`
+	Body        string    `json:"body"`
+	IsInternal  bool      `json:"is_internal"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type Changelog struct {
+	ID            uuid.UUID  `json:"id"`
+	WorkspaceID   uuid.UUID  `json:"workspace_id"`
+	Title         string     `json:"title"`
+	Slug          string     `json:"slug"`
+	ContentMD     string     `json:"content_md"`
+	CoverImageURL string     `json:"cover_image_url"`
+	Labels        []string   `json:"labels"`
+	PublishedAt   *time.Time `json:"published_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type Subscription struct {
+	ID                 uuid.UUID          `json:"id"`
+	WorkspaceID        uuid.UUID          `json:"workspace_id"`
+	Provider           BillingProvider    `json:"provider"`
+	ProviderCustomerID string             `json:"provider_customer_id"`
+	ProviderSubID      string             `json:"provider_sub_id"`
+	Plan               WorkspacePlan      `json:"plan"`
+	Status             SubscriptionStatus `json:"status"`
+	CurrentPeriodEnd   time.Time          `json:"current_period_end"`
+	UpdatedAt          time.Time          `json:"updated_at"`
+}
+
+type WebhookEvent struct {
+	ID          uuid.UUID       `json:"id"`
+	Provider    BillingProvider `json:"provider"`
+	EventID     string          `json:"event_id"`
+	EventType   string          `json:"event_type"`
+	Payload     json.RawMessage `json:"payload"`
+	ProcessedAt time.Time       `json:"processed_at"`
+}
+
+type BackgroundJob struct {
+	ID        int64           `json:"id"`
+	JobType   string          `json:"job_type"`
+	Payload   json.RawMessage `json:"payload"`
+	Status    JobStatus       `json:"status"`
+	Attempts  int             `json:"attempts"`
+	RunAfter  time.Time       `json:"run_after"`
+	LastError string          `json:"last_error"`
+	CreatedAt time.Time       `json:"created_at"`
+}

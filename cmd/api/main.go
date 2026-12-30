@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/roadko/roadko-backend/internal/config"
+	"github.com/roadko/roadko-backend/internal/handler"
+	"github.com/roadko/roadko-backend/internal/migrate"
+	"github.com/roadko/roadko-backend/internal/repository/postgres"
+	"github.com/roadko/roadko-backend/migrations"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("failed to load configuration", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	logger := newLogger(cfg.AppEnv)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	db, err := postgres.New(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns)
+	if err != nil {
+		logger.Error("failed to connect to PostgreSQL", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	if cfg.AutoMigrate {
+		runner, err := migrate.NewRunner(db.Pool(), migrations.Files)
+		if err != nil {
+			logger.Error("failed to initialize migration runner", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		applied, err := runner.Up(ctx)
+		if err != nil {
+			logger.Error("failed to apply database migrations", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		logger.Info("database migrations complete", slog.Int("applied", applied))
+	}
+
+	router := handler.NewRouter(handler.RouterDeps{
+		Logger:             logger,
+		DB:                 db,
+		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+	})
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("starting RoadKo API server",
+			slog.String("env", cfg.AppEnv),
+			slog.String("addr", srv.Addr),
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		logger.Info("shutdown signal received")
+	case err := <-errCh:
+		logger.Error("server error", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	logger.Info("RoadKo API server stopped cleanly")
+}
+
+func newLogger(appEnv string) *slog.Logger {
+	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
+	if appEnv == "production" {
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	}
+	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}

@@ -1,0 +1,25 @@
+# Local environment secrets
+.env
+.env.local
+.env.*.local
+
+# Build artifacts & binaries
+/bin/
+/dist/
+/tmp/
+roadko-api
+roadko-api.exe
+*.exe
+*.out
+*.test
+
+# Coverage
+coverage.out
+coverage.html
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
