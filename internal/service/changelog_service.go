@@ -20,6 +20,7 @@ const (
 	defaultChangelogLimit = 10
 	maxChangelogLimit     = 50
 	maxLinkedPosts        = 50
+	widgetChangelogLimit  = 5
 )
 
 // ListChangelogsInput holds query parameters for listing public or admin changelogs.
@@ -63,8 +64,9 @@ type UpdateChangelogInput struct {
 // ChangelogService enforces tenant authorization, draft visibility filtering, label/URL validation,
 // and changelog_posts linking for public and admin changelog endpoints.
 type ChangelogService struct {
-	workspaces repository.WorkspaceRepository
-	changelogs repository.ChangelogRepository
+	workspaces    repository.WorkspaceRepository
+	changelogs    repository.ChangelogRepository
+	primaryDomain string
 }
 
 // NewChangelogService constructs a ChangelogService.
@@ -73,9 +75,77 @@ func NewChangelogService(
 	changelogs repository.ChangelogRepository,
 ) *ChangelogService {
 	return &ChangelogService{
-		workspaces: workspaces,
-		changelogs: changelogs,
+		workspaces:    workspaces,
+		changelogs:    changelogs,
+		primaryDomain: "roadko.com",
 	}
+}
+
+// WithPrimaryDomain sets the primary domain used to build public portal URLs for subdomains.
+func (s *ChangelogService) WithPrimaryDomain(primaryDomain string) *ChangelogService {
+	cleaned := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(primaryDomain)), ".")
+	if cleaned != "" {
+		s.primaryDomain = cleaned
+	}
+	return s
+}
+
+// GetPublicWidget returns plan-enforced workspace widget settings and up to 5 latest published changelogs.
+func (s *ChangelogService) GetPublicWidget(ctx context.Context, workspaceSlug string) (domain.WidgetPayload, error) {
+	slug := strings.ToLower(strings.TrimSpace(workspaceSlug))
+	if slug == "" {
+		return domain.WidgetPayload{}, domain.ErrNotFound
+	}
+	ws, err := s.workspaces.FindBySlug(ctx, slug)
+	if err != nil {
+		return domain.WidgetPayload{}, err
+	}
+
+	page, err := s.changelogs.List(ctx, repository.ChangelogListFilter{
+		WorkspaceID: ws.ID,
+		Status:      "published",
+		Limit:       widgetChangelogLimit,
+		PublicOnly:  true,
+	})
+	if err != nil {
+		return domain.WidgetPayload{}, err
+	}
+
+	items := page.Items
+	if items == nil {
+		items = []domain.ChangelogItem{}
+	}
+
+	customAllowed := ws.Plan.AllowsCustomWidgetBranding()
+	accent := domain.DefaultBrandColor
+	if customAllowed && strings.TrimSpace(ws.BrandColor) != "" {
+		accent = strings.TrimSpace(ws.BrandColor)
+	}
+
+	locale := ws.LocaleDefault
+	if !locale.IsValid() {
+		locale = domain.LocaleEN
+	}
+
+	portalURL := fmt.Sprintf("https://%s.%s", ws.Slug, s.primaryDomain)
+	if ws.Plan.AllowsCustomDomain() && ws.CustomDomain != nil && ws.CustomDomainVerified {
+		if cd := strings.TrimSpace(*ws.CustomDomain); cd != "" {
+			portalURL = "https://" + cd
+		}
+	}
+
+	return domain.WidgetPayload{
+		Workspace: domain.WidgetWorkspaceConfig{
+			Name:                ws.Name,
+			Slug:                ws.Slug,
+			AccentColor:         accent,
+			CustomAccentAllowed: customAllowed,
+			ShowPoweredBy:       !customAllowed,
+			LocaleDefault:       locale,
+			PortalURL:           portalURL,
+		},
+		Changelogs: items,
+	}, nil
 }
 
 // ListPublicChangelogs lists published changelogs (published_at IS NOT NULL AND <= NOW()) for a workspace slug.

@@ -119,7 +119,7 @@ func main() {
 	workspaceService := service.NewWorkspaceService(workspaceRepo, boardRepo)
 	domainService := service.NewDomainService(workspaceRepo, service.NetDNSResolver{}, cfg.PrimaryDomain, cfg.CustomDomainCNAMETarget)
 	postService := service.NewPostService(workspaceRepo, postRepo, commentRepo)
-	changelogService := service.NewChangelogService(workspaceRepo, changelogRepo)
+	changelogService := service.NewChangelogService(workspaceRepo, changelogRepo).WithPrimaryDomain(cfg.PrimaryDomain)
 	uploadService := service.NewUploadService(workspaceRepo, attachmentRepo, objectStore)
 	unsubscribeService := service.NewUnsubscribeService(tokenManager, jobRepo)
 

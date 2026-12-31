@@ -29,6 +29,20 @@ func NewChangelogHandler(changelogs *service.ChangelogService, logger *slog.Logg
 	}
 }
 
+// GetPublicWidget handles GET /api/v1/public/workspaces/{slug}/widget.
+func (h *ChangelogHandler) GetPublicWidget(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	payload, err := h.changelogs.GetPublicWidget(r.Context(), slug)
+	if err != nil {
+		WriteServiceError(w, h.logger, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	WriteJSON(w, http.StatusOK, payload, nil)
+}
+
 // ListPublic handles GET /api/v1/public/workspaces/{slug}/changelogs.
 func (h *ChangelogHandler) ListPublic(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")

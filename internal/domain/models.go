@@ -35,6 +35,10 @@ func (p WorkspacePlan) AllowsCustomDomain() bool {
 	return p == PlanPro || p == PlanGrowth
 }
 
+func (p WorkspacePlan) AllowsCustomWidgetBranding() bool {
+	return p == PlanPro || p == PlanGrowth
+}
+
 func (p WorkspacePlan) MaxBoards() int {
 	if p == PlanFree {
 		return MaxFreeBoards
@@ -537,6 +541,23 @@ type ChangelogItem struct {
 	IsPublished   bool                `json:"is_published"`
 	LinkedPosts   []LinkedPostSummary `json:"linked_posts"`
 	CreatedAt     time.Time           `json:"created_at"`
+}
+
+// WidgetWorkspaceConfig exposes safe, plan-enforced branding and portal metadata for widget.js.
+type WidgetWorkspaceConfig struct {
+	Name                string `json:"name"`
+	Slug                string `json:"slug"`
+	AccentColor         string `json:"accent_color"`
+	CustomAccentAllowed bool   `json:"custom_accent_allowed"`
+	ShowPoweredBy       bool   `json:"show_powered_by"`
+	LocaleDefault       Locale `json:"locale_default"`
+	PortalURL           string `json:"portal_url"`
+}
+
+// WidgetPayload is the single-request payload consumed by the lightweight embed changelog widget.
+type WidgetPayload struct {
+	Workspace  WidgetWorkspaceConfig `json:"workspace"`
+	Changelogs []ChangelogItem       `json:"changelogs"`
 }
 
 // CheckoutSession describes a created Paddle checkout session for upgrading a workspace.

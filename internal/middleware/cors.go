@@ -6,6 +6,8 @@ import (
 )
 
 // CORS applies explicit origin checks and preflight handling for RoadKo API endpoints.
+// Public embed widget endpoints allow read-only cross-origin GET requests from any host site
+// without credentials so customer apps can embed widget.js on arbitrary domains.
 func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 	allowAll := false
 	allowed := make(map[string]struct{}, len(allowedOrigins))
@@ -22,6 +24,19 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isPublicWidgetPath(r.URL.Path) {
+				w.Header().Set("Access-Control-Allow-Origin", "*")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type")
+				w.Header().Set("Access-Control-Max-Age", "600")
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			origin := r.Header.Get("Origin")
 			if origin != "" {
 				w.Header().Add("Vary", "Origin")
@@ -44,4 +59,14 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func isPublicWidgetPath(p string) bool {
+	const prefix = "/api/v1/public/workspaces/"
+	const suffix = "/widget"
+	if !strings.HasPrefix(p, prefix) || !strings.HasSuffix(p, suffix) {
+		return false
+	}
+	slug := strings.TrimSuffix(strings.TrimPrefix(p, prefix), suffix)
+	return slug != "" && !strings.Contains(slug, "/")
 }

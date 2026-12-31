@@ -118,6 +118,7 @@ func NewRouter(deps RouterDeps) chi.Router {
 				}
 				if deps.ChangelogService != nil {
 					clHandler := NewChangelogHandler(deps.ChangelogService, deps.Logger)
+					r.Get("/workspaces/{slug}/widget", clHandler.GetPublicWidget)
 					r.Get("/workspaces/{slug}/changelogs", clHandler.ListPublic)
 					r.Get("/workspaces/{slug}/changelogs/{changelogSlug}", clHandler.GetPublicDetail)
 				}

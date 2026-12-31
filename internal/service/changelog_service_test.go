@@ -213,3 +213,76 @@ func TestChangelogService_ValidationAuthAndLifecycle(t *testing.T) {
 		t.Fatalf("expected admin delete to succeed, err=%v deleted=%v", err, clRepo.deletedID)
 	}
 }
+
+func TestChangelogService_GetPublicWidget_PlanBrandingAndPortalURL(t *testing.T) {
+	wsRepo := newMemWorkspaceRepo()
+	ownerID := uuid.New()
+
+	ws, _, _ := wsRepo.CreateWithDefaultBoards(context.Background(), domain.Workspace{
+		Name:          "Acme Studio",
+		Slug:          "acme",
+		BrandColor:    "#0F766E",
+		LocaleDefault: domain.LocaleID,
+		Plan:          domain.PlanFree,
+	}, ownerID, nil)
+
+	clRepo := newStubChangelogRepo()
+	svc := service.NewChangelogService(wsRepo, clRepo).WithPrimaryDomain("roadko.com")
+
+	// 1. Free plan enforces default accent color, mandatory Powered by RoadKo badge, subdomain portal_url, and limit 5.
+	freePayload, err := svc.GetPublicWidget(context.Background(), "ACME")
+	if err != nil {
+		t.Fatalf("GetPublicWidget free: %v", err)
+	}
+	if freePayload.Workspace.AccentColor != domain.DefaultBrandColor {
+		t.Fatalf("expected Free plan accent color %s, got %s", domain.DefaultBrandColor, freePayload.Workspace.AccentColor)
+	}
+	if freePayload.Workspace.CustomAccentAllowed {
+		t.Fatalf("expected CustomAccentAllowed=false on Free plan")
+	}
+	if !freePayload.Workspace.ShowPoweredBy {
+		t.Fatalf("expected ShowPoweredBy=true on Free plan")
+	}
+	if freePayload.Workspace.PortalURL != "https://acme.roadko.com" {
+		t.Fatalf("expected subdomain portal_url, got %s", freePayload.Workspace.PortalURL)
+	}
+	if freePayload.Workspace.LocaleDefault != domain.LocaleID {
+		t.Fatalf("expected locale_default=id, got %s", freePayload.Workspace.LocaleDefault)
+	}
+	if !clRepo.lastFilter.PublicOnly || clRepo.lastFilter.Limit != 5 {
+		t.Fatalf("expected PublicOnly=true and Limit=5, got %+v", clRepo.lastFilter)
+	}
+
+	// 2. Pro plan with verified custom domain enables custom accent, hides Powered by RoadKo, and uses custom domain portal_url.
+	cd := "feedback.acme.io"
+	stored := wsRepo.workspaces[ws.ID]
+	stored.Plan = domain.PlanPro
+	stored.CustomDomain = &cd
+	stored.CustomDomainVerified = true
+	wsRepo.workspaces[ws.ID] = stored
+
+	proPayload, err := svc.GetPublicWidget(context.Background(), "acme")
+	if err != nil {
+		t.Fatalf("GetPublicWidget pro: %v", err)
+	}
+	if proPayload.Workspace.AccentColor != "#0F766E" {
+		t.Fatalf("expected Pro custom brand color #0F766E, got %s", proPayload.Workspace.AccentColor)
+	}
+	if !proPayload.Workspace.CustomAccentAllowed {
+		t.Fatalf("expected CustomAccentAllowed=true on Pro plan")
+	}
+	if proPayload.Workspace.ShowPoweredBy {
+		t.Fatalf("expected ShowPoweredBy=false on Pro plan")
+	}
+	if proPayload.Workspace.PortalURL != "https://feedback.acme.io" {
+		t.Fatalf("expected custom domain portal_url, got %s", proPayload.Workspace.PortalURL)
+	}
+
+	// 3. Empty or unknown workspace returns ErrNotFound.
+	if _, err := svc.GetPublicWidget(context.Background(), "   "); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for blank slug, got %v", err)
+	}
+	if _, err := svc.GetPublicWidget(context.Background(), "missing"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for unknown slug, got %v", err)
+	}
+}

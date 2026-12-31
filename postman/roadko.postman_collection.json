@@ -1721,7 +1721,49 @@
           }
         },
         {
-          "name": "46. Paddle Webhook - subscription.canceled (Downgrade to Free)",
+          "name": "46. Public Widget Feed (Pro Plan - Custom Accent, No Badge, CORS *)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Allows cross-origin embed widget access without credentials', function () {",
+                  "    pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql('*');",
+                  "    pm.expect(pm.response.headers.get('Access-Control-Allow-Credentials')).to.be.undefined;",
+                  "});",
+                  "pm.test('Pro plan enables custom accent and hides Powered by RoadKo badge', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.workspace.slug).to.eql(pm.environment.get('workspace_slug'));",
+                  "    pm.expect(json.data.workspace.custom_accent_allowed).to.eql(true);",
+                  "    pm.expect(json.data.workspace.show_powered_by).to.eql(false);",
+                  "    pm.expect(json.data.workspace.portal_url).to.be.a('string').and.include('https://');",
+                  "    pm.expect(json.data.changelogs).to.be.an('array');",
+                  "    pm.expect(json.data.changelogs.length).to.be.at.least(1);",
+                  "    pm.expect(json.data.changelogs.length).to.be.at.most(5);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Origin", "value": "https://app.customer-site.example" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/widget",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "widget"]
+            }
+          }
+        },
+        {
+          "name": "47. Paddle Webhook - subscription.canceled (Downgrade to Free)",
           "event": [
             {
               "listen": "prerequest",
@@ -1783,6 +1825,68 @@
               "raw": "{{base_url}}/api/v1/webhooks/paddle",
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "webhooks", "paddle"]
+            }
+          }
+        },
+        {
+          "name": "48. Public Widget Feed (Free Plan - Default Accent + Mandatory Badge)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Free plan enforces default accent and Powered by RoadKo badge', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.workspace.accent_color).to.eql('#C2410C');",
+                  "    pm.expect(json.data.workspace.custom_accent_allowed).to.eql(false);",
+                  "    pm.expect(json.data.workspace.show_powered_by).to.eql(true);",
+                  "    pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql('*');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Origin", "value": "https://app.customer-site.example" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/{{workspace_slug}}/widget",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "{{workspace_slug}}", "widget"]
+            }
+          }
+        },
+        {
+          "name": "49. Public Widget Feed - Unknown Workspace (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/public/workspaces/nonexistent-widget-slug-xyz/widget",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "public", "workspaces", "nonexistent-widget-slug-xyz", "widget"]
             }
           }
         }
