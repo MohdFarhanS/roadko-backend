@@ -83,14 +83,18 @@ func WriteServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		WriteError(w, http.StatusForbidden, "plan_limit_exceeded", "Your current plan limit has been reached. Upgrade to unlock more capacity.")
 	case errors.Is(err, domain.ErrForbidden):
 		WriteError(w, http.StatusForbidden, "forbidden", "You do not have permission to access this resource")
+	case errors.Is(err, domain.ErrInvalidWebhookSignature):
+		WriteError(w, http.StatusUnauthorized, "invalid_signature", "Webhook signature is missing, invalid, or expired")
 	case errors.Is(err, domain.ErrInvalidToken):
 		WriteError(w, http.StatusUnauthorized, "invalid_token", "Token is invalid, expired, or has already been used")
 	case errors.Is(err, domain.ErrUnauthorized):
 		WriteError(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
 	case errors.Is(err, domain.ErrNotFound):
 		WriteError(w, http.StatusNotFound, "not_found", "Requested resource was not found")
+	case errors.Is(err, domain.ErrBillingProviderError):
+		WriteError(w, http.StatusBadGateway, "billing_provider_error", "Unable to communicate with the billing provider. Please try again.")
 	case errors.Is(err, domain.ErrProviderNotConfigured):
-		WriteError(w, http.StatusServiceUnavailable, "provider_not_configured", "Authentication provider is not configured on this server")
+		WriteError(w, http.StatusServiceUnavailable, "provider_not_configured", "External provider is not configured on this server")
 	default:
 		if logger != nil {
 			logger.Error("unhandled_api_error", slog.String("error", err.Error()))

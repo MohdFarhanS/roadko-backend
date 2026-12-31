@@ -181,3 +181,29 @@ type JobRepository interface {
 	GetPostNotificationContext(ctx context.Context, workspaceID, postID uuid.UUID) (domain.PostNotificationContext, error)
 	ListEligibleVoters(ctx context.Context, workspaceID, postID uuid.UUID) ([]domain.NotificationRecipient, error)
 }
+
+// SubscriptionSyncParams describes the subscription state extracted from a verified billing webhook.
+type SubscriptionSyncParams struct {
+	WorkspaceID        uuid.UUID
+	Provider           domain.BillingProvider
+	ProviderCustomerID string
+	ProviderSubID      string
+	Plan               domain.WorkspacePlan // pro or growth when known; empty allows fallback to existing subscription plan
+	Status             domain.SubscriptionStatus
+	CurrentPeriodEnd   time.Time
+}
+
+// WebhookApplyResult reports the outcome of idempotent webhook persistence and subscription sync.
+type WebhookApplyResult struct {
+	Duplicate   bool
+	Action      string
+	WorkspaceID *uuid.UUID
+	Plan        *domain.WorkspacePlan
+	Status      *domain.SubscriptionStatus
+}
+
+// BillingRepository manages subscriptions, idempotent webhook_events, and atomic workspace plan sync.
+type BillingRepository interface {
+	FindSubscriptionByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) (domain.Subscription, error)
+	ProcessWebhookIdempotently(ctx context.Context, event domain.WebhookEvent, sync *SubscriptionSyncParams) (WebhookApplyResult, error)
+}

@@ -148,6 +148,44 @@ const (
 	SubStatusExpired  SubscriptionStatus = "expired"
 )
 
+func (s SubscriptionStatus) IsValid() bool {
+	switch s {
+	case SubStatusActive, SubStatusPastDue, SubStatusCanceled, SubStatusExpired:
+		return true
+	default:
+		return false
+	}
+}
+
+type BillingCycle string
+
+const (
+	BillingCycleMonthly BillingCycle = "monthly"
+	BillingCycleYearly  BillingCycle = "yearly"
+)
+
+func (c BillingCycle) IsValid() bool {
+	return c == BillingCycleMonthly || c == BillingCycleYearly
+}
+
+// PlanPriceCentsUSD returns the USD price in cents for paid RoadKo plans.
+func PlanPriceCentsUSD(plan WorkspacePlan, cycle BillingCycle) (int, bool) {
+	switch plan {
+	case PlanPro:
+		if cycle == BillingCycleYearly {
+			return 18000, true // $15/mo billed yearly ($180/yr)
+		}
+		return 1900, true // $19/mo
+	case PlanGrowth:
+		if cycle == BillingCycleYearly {
+			return 37200, true // $31/mo billed yearly ($372/yr)
+		}
+		return 3900, true // $39/mo
+	default:
+		return 0, false
+	}
+}
+
 type JobStatus string
 
 const (
@@ -499,4 +537,42 @@ type ChangelogItem struct {
 	IsPublished   bool                `json:"is_published"`
 	LinkedPosts   []LinkedPostSummary `json:"linked_posts"`
 	CreatedAt     time.Time           `json:"created_at"`
+}
+
+// CheckoutSession describes a created Paddle checkout session for upgrading a workspace.
+type CheckoutSession struct {
+	Provider      BillingProvider   `json:"provider"`
+	Environment   string            `json:"environment"`
+	Mode          string            `json:"mode"`
+	WorkspaceID   uuid.UUID         `json:"workspace_id"`
+	Plan          WorkspacePlan     `json:"plan"`
+	BillingCycle  BillingCycle      `json:"billing_cycle"`
+	Currency      string            `json:"currency"`
+	AmountCents   int               `json:"amount_cents"`
+	PriceID       string            `json:"price_id"`
+	TransactionID string            `json:"transaction_id"`
+	CheckoutURL   string            `json:"checkout_url"`
+	CustomData    map[string]string `json:"custom_data"`
+}
+
+// WorkspaceBillingInfo reports the workspace's active plan and subscription state for the admin billing view.
+type WorkspaceBillingInfo struct {
+	WorkspaceID      uuid.UUID     `json:"workspace_id"`
+	Plan             WorkspacePlan `json:"plan"`
+	Provider         string        `json:"provider"`
+	Environment      string        `json:"environment"`
+	PaddleConfigured bool          `json:"paddle_configured"`
+	Subscription     *Subscription `json:"subscription,omitempty"`
+}
+
+// WebhookProcessResult summarizes the outcome of processing an authenticated billing webhook.
+type WebhookProcessResult struct {
+	Received    bool                `json:"received"`
+	Duplicate   bool                `json:"duplicate"`
+	EventID     string              `json:"event_id"`
+	EventType   string              `json:"event_type"`
+	Action      string              `json:"action"`
+	WorkspaceID *uuid.UUID          `json:"workspace_id,omitempty"`
+	Plan        *WorkspacePlan      `json:"plan,omitempty"`
+	Status      *SubscriptionStatus `json:"status,omitempty"`
 }

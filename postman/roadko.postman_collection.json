@@ -89,7 +89,7 @@
     },
     {
       "name": "02. Automated E2E Smoke (Siap Run Folder)",
-      "description": "Setelah access_token terisi dari folder 01, klik kanan folder ini -> Run folder. Seluruh 38 request disusun berurutan dengan test assertions lengkap untuk database bersih (fresh).",
+      "description": "Setelah access_token terisi dari folder 01, klik kanan folder ini -> Run folder. Seluruh 46 request disusun berurutan dengan test assertions lengkap untuk database bersih (fresh), termasuk alur Paddle checkout & HMAC webhook idempotency.",
       "item": [
         {
           "name": "01. Health Check",
@@ -1404,6 +1404,387 @@
               "path": ["api", "v1", "workspaces", "{{workspace_id}}", "changelogs", "{{temp_changelog_id}}"]
             }
           }
+        },
+        {
+          "name": "39. Get Workspace Billing Status (Free)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Workspace starts on Free plan with no subscription', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.plan).to.eql('free');",
+                  "    pm.expect(json.data.provider).to.eql('paddle');",
+                  "    pm.expect(json.data.subscription).to.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/billing",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "billing"]
+            }
+          }
+        },
+        {
+          "name": "40. Create Paddle Checkout Session (Pro Monthly)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns Paddle Pro Monthly checkout details', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.provider).to.eql('paddle');",
+                  "    pm.expect(json.data.plan).to.eql('pro');",
+                  "    pm.expect(json.data.billing_cycle).to.eql('monthly');",
+                  "    pm.expect(json.data.currency).to.eql('USD');",
+                  "    pm.expect(json.data.amount_cents).to.eql(1900);",
+                  "    pm.expect(json.data.transaction_id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.data.checkout_url).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.data.custom_data.workspace_id).to.eql(pm.environment.get('workspace_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan\": \"pro\",\n  \"billing_cycle\": \"monthly\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/billing/checkout",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "billing", "checkout"]
+            }
+          }
+        },
+        {
+          "name": "41. Paddle Webhook - Reject Invalid Signature (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Returns invalid_signature error code', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error.code).to.eql('invalid_signature');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Paddle-Signature", "value": "ts=1700000000;h1=deadbeef" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"event_id\":\"evt_invalid_sig\",\"event_type\":\"subscription.activated\",\"data\":{\"id\":\"sub_invalid\"}}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/webhooks/paddle",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "webhooks", "paddle"]
+            }
+          }
+        },
+        {
+          "name": "42. Paddle Webhook - Reject Expired Timestamp (401)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('paddle_webhook_secret') || 'pdl_ntfset_dev_only_webhook_secret_do_not_use_in_prod';",
+                  "const staleTs = (Math.floor(Date.now() / 1000) - 600).toString();",
+                  "const body = JSON.stringify({",
+                  "    event_id: 'evt_expired_' + Date.now(),",
+                  "    event_type: 'subscription.activated',",
+                  "    data: { id: 'sub_expired' }",
+                  "});",
+                  "const h1 = CryptoJS.HmacSHA256(staleTs + ':' + body, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.variables.set('paddle_expired_body', body);",
+                  "pm.variables.set('paddle_expired_sig', 'ts=' + staleTs + ';h1=' + h1);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized for expired timestamp (>5m)', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Returns invalid_signature error code', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error.code).to.eql('invalid_signature');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Paddle-Signature", "value": "{{paddle_expired_sig}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{paddle_expired_body}}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/webhooks/paddle",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "webhooks", "paddle"]
+            }
+          }
+        },
+        {
+          "name": "43. Paddle Webhook - subscription.activated (Pro)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('paddle_webhook_secret') || 'pdl_ntfset_dev_only_webhook_secret_do_not_use_in_prod';",
+                  "const wid = pm.environment.get('workspace_id');",
+                  "const nowSec = Math.floor(Date.now() / 1000);",
+                  "const nowIso = new Date(nowSec * 1000).toISOString();",
+                  "const endIso = new Date((nowSec + 30 * 86400) * 1000).toISOString();",
+                  "const body = JSON.stringify({",
+                  "    event_id: 'evt_postman_pro_' + nowSec,",
+                  "    event_type: 'subscription.activated',",
+                  "    occurred_at: nowIso,",
+                  "    data: {",
+                  "        id: 'sub_postman_' + wid.slice(0, 8),",
+                  "        status: 'active',",
+                  "        customer_id: 'ctm_postman_01',",
+                  "        custom_data: { workspace_id: wid, plan: 'pro' },",
+                  "        current_billing_period: { starts_at: nowIso, ends_at: endIso },",
+                  "        items: [{ price: { id: 'pri_dev_pro_monthly' }, quantity: 1 }]",
+                  "    }",
+                  "});",
+                  "const ts = nowSec.toString();",
+                  "const h1 = CryptoJS.HmacSHA256(ts + ':' + body, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.environment.set('paddle_last_body', body);",
+                  "pm.environment.set('paddle_last_sig', 'ts=' + ts + ';h1=' + h1);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Upgrades workspace to Pro on first delivery', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.received).to.eql(true);",
+                  "    pm.expect(json.data.duplicate).to.eql(false);",
+                  "    pm.expect(json.data.action).to.eql('subscription_synced');",
+                  "    pm.expect(json.data.plan).to.eql('pro');",
+                  "    pm.expect(json.data.status).to.eql('active');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Paddle-Signature", "value": "{{paddle_last_sig}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{paddle_last_body}}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/webhooks/paddle",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "webhooks", "paddle"]
+            }
+          }
+        },
+        {
+          "name": "44. Paddle Webhook - Duplicate Retry Idempotency (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK on duplicate delivery', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Marks event as duplicate_ignored without error', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.received).to.eql(true);",
+                  "    pm.expect(json.data.duplicate).to.eql(true);",
+                  "    pm.expect(json.data.action).to.eql('duplicate_ignored');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Paddle-Signature", "value": "{{paddle_last_sig}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{paddle_last_body}}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/webhooks/paddle",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "webhooks", "paddle"]
+            }
+          }
+        },
+        {
+          "name": "45. Verify Workspace Upgraded to Pro (GET Billing)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Workspace plan and subscription reflect active Pro', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.plan).to.eql('pro');",
+                  "    pm.expect(json.data.subscription).to.be.an('object');",
+                  "    pm.expect(json.data.subscription.plan).to.eql('pro');",
+                  "    pm.expect(json.data.subscription.status).to.eql('active');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/billing",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "workspaces", "{{workspace_id}}", "billing"]
+            }
+          }
+        },
+        {
+          "name": "46. Paddle Webhook - subscription.canceled (Downgrade to Free)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('paddle_webhook_secret') || 'pdl_ntfset_dev_only_webhook_secret_do_not_use_in_prod';",
+                  "const wid = pm.environment.get('workspace_id');",
+                  "const nowSec = Math.floor(Date.now() / 1000);",
+                  "const nowIso = new Date(nowSec * 1000).toISOString();",
+                  "const body = JSON.stringify({",
+                  "    event_id: 'evt_postman_cancel_' + nowSec,",
+                  "    event_type: 'subscription.canceled',",
+                  "    occurred_at: nowIso,",
+                  "    data: {",
+                  "        id: 'sub_postman_' + wid.slice(0, 8),",
+                  "        status: 'canceled',",
+                  "        canceled_at: nowIso",
+                  "    }",
+                  "});",
+                  "const ts = nowSec.toString();",
+                  "const h1 = CryptoJS.HmacSHA256(ts + ':' + body, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.variables.set('paddle_cancel_body', body);",
+                  "pm.variables.set('paddle_cancel_sig', 'ts=' + ts + ';h1=' + h1);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Downgrades workspace back to Free on cancellation', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.data.received).to.eql(true);",
+                  "    pm.expect(json.data.duplicate).to.eql(false);",
+                  "    pm.expect(json.data.plan).to.eql('free');",
+                  "    pm.expect(json.data.status).to.eql('canceled');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Paddle-Signature", "value": "{{paddle_cancel_sig}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{paddle_cancel_body}}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/webhooks/paddle",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "webhooks", "paddle"]
+            }
+          }
         }
       ]
     },
@@ -1557,7 +1938,7 @@
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "workspaces", "{{workspace_id}}", "domain"]
             },
-            "description": "Requires Pro or Growth plan. In local dev before Step 2.2 billing, you can upgrade a workspace in Postgres (UPDATE workspaces SET plan='pro' WHERE slug='acme') to test saving and DNS CNAME verification."
+            "description": "Requires Pro or Growth plan. Run request 43 (Paddle Webhook - subscription.activated) from folder 02 first to upgrade your workspace to Pro, then run this request to test saving and DNS CNAME verification."
           }
         },
         {

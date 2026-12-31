@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/roadko/roadko-backend/internal/auth"
+	"github.com/roadko/roadko-backend/internal/billing"
 	"github.com/roadko/roadko-backend/internal/config"
 	"github.com/roadko/roadko-backend/internal/handler"
 	"github.com/roadko/roadko-backend/internal/mailer"
@@ -71,6 +72,7 @@ func main() {
 	changelogRepo := postgres.NewChangelogRepo(db.Pool())
 	attachmentRepo := postgres.NewAttachmentRepo(db.Pool())
 	jobRepo := postgres.NewJobRepo(db.Pool())
+	billingRepo := postgres.NewBillingRepo(db.Pool())
 
 	var objectStore storage.ObjectStore
 	var localUploadsDir string
@@ -121,6 +123,36 @@ func main() {
 	uploadService := service.NewUploadService(workspaceRepo, attachmentRepo, objectStore)
 	unsubscribeService := service.NewUnsubscribeService(tokenManager, jobRepo)
 
+	paddlePrices := billing.PriceCatalog{
+		ProMonthly:    cfg.PaddlePriceProMonthly,
+		ProYearly:     cfg.PaddlePriceProYearly,
+		GrowthMonthly: cfg.PaddlePriceGrowthMonthly,
+		GrowthYearly:  cfg.PaddlePriceGrowthYearly,
+	}
+	var paddleClient billing.CheckoutClient
+	switch {
+	case cfg.PaddleAPIKey != "":
+		paddleClient = billing.NewHTTPPaddleClient(cfg.PaddleAPIBaseURL, cfg.PaddleAPIKey, nil)
+		logger.Info("billing driver initialized", slog.String("driver", "paddle_api"), slog.String("paddle_env", cfg.PaddleEnv))
+	case cfg.AppEnv != "production":
+		paddlePrices = paddlePrices.WithDevFallbacks()
+		paddleClient = billing.NewDevMockPaddleClient(cfg.AppBaseURL)
+		logger.Info("billing driver initialized", slog.String("driver", "paddle_dev_mock"), slog.String("paddle_env", cfg.PaddleEnv))
+	default:
+		paddleClient = billing.UnconfiguredPaddleClient{}
+		logger.Warn("billing driver unconfigured in production: set PADDLE_API_KEY and price IDs to enable checkout")
+	}
+
+	billingService := service.NewBillingService(service.BillingServiceDeps{
+		Workspaces:    workspaceRepo,
+		Billing:       billingRepo,
+		Client:        paddleClient,
+		Prices:        paddlePrices,
+		PaddleEnv:     cfg.PaddleEnv,
+		WebhookSecret: cfg.PaddleWebhookSecret,
+		AppBaseURL:    cfg.AppBaseURL,
+	})
+
 	router := handler.NewRouter(handler.RouterDeps{
 		Logger:             logger,
 		DB:                 db,
@@ -133,6 +165,7 @@ func main() {
 		ChangelogService:   changelogService,
 		UploadService:      uploadService,
 		UnsubscribeService: unsubscribeService,
+		BillingService:     billingService,
 		LocalUploadsDir:    localUploadsDir,
 	})
 

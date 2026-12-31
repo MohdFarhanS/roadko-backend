@@ -54,6 +54,15 @@ func TestLoadFromLookup_Defaults(t *testing.T) {
 	if !cfg.WorkerEnabled || cfg.WorkerConcurrency != 2 {
 		t.Fatalf("unexpected worker defaults: enabled=%v concurrency=%d", cfg.WorkerEnabled, cfg.WorkerConcurrency)
 	}
+	if cfg.PaddleEnv != "sandbox" || cfg.PaddleAPIBaseURL != "https://sandbox-api.paddle.com" {
+		t.Fatalf("unexpected paddle defaults: env=%q base=%q", cfg.PaddleEnv, cfg.PaddleAPIBaseURL)
+	}
+	if cfg.PaddleWebhookSecret == "" {
+		t.Fatal("expected dev fallback PaddleWebhookSecret in development")
+	}
+	if cfg.PaddleConfigured() {
+		t.Fatal("expected PaddleConfigured=false by default")
+	}
 }
 
 func TestLoadFromLookup_Overrides(t *testing.T) {
@@ -81,6 +90,13 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 		"WORKER_ENABLED":       "false",
 		"WORKER_POLL_INTERVAL": "500ms",
 		"WORKER_CONCURRENCY":   "4",
+		"PADDLE_ENV":                 "production",
+		"PADDLE_API_KEY":             "pdl_live_apikey_test",
+		"PADDLE_WEBHOOK_SECRET":      "pdl_ntfset_live_real_secret_value",
+		"PADDLE_PRICE_PRO_MONTHLY":   "pri_pro_mo",
+		"PADDLE_PRICE_PRO_YEARLY":    "pri_pro_yr",
+		"PADDLE_PRICE_GROWTH_MONTHLY": "pri_growth_mo",
+		"PADDLE_PRICE_GROWTH_YEARLY":  "pri_growth_yr",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -109,6 +125,9 @@ func TestLoadFromLookup_Overrides(t *testing.T) {
 	}
 	if cfg.GoogleClientID != "client-123.apps.googleusercontent.com" || cfg.ResendAPIKey != "re_live_123" {
 		t.Fatalf("unexpected auth/mailer settings: %+v", cfg)
+	}
+	if cfg.PaddleEnv != "production" || cfg.PaddleAPIBaseURL != "https://api.paddle.com" || !cfg.PaddleConfigured() {
+		t.Fatalf("unexpected paddle overrides: env=%q base=%q configured=%v", cfg.PaddleEnv, cfg.PaddleAPIBaseURL, cfg.PaddleConfigured())
 	}
 }
 
@@ -212,6 +231,29 @@ func TestLoadFromLookup_ValidationErrors(t *testing.T) {
 			env: map[string]string{
 				"DATABASE_URL":               "postgres://localhost/roadko",
 				"CUSTOM_DOMAIN_CNAME_TARGET": "localhost",
+			},
+		},
+		{
+			name: "invalid PADDLE_ENV",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://localhost/roadko",
+				"PADDLE_ENV":   "staging",
+			},
+		},
+		{
+			name: "invalid PADDLE_API_BASE_URL",
+			env: map[string]string{
+				"DATABASE_URL":        "postgres://localhost/roadko",
+				"PADDLE_API_BASE_URL": "ftp://paddle.invalid",
+			},
+		},
+		{
+			name: "production placeholder PADDLE_WEBHOOK_SECRET",
+			env: map[string]string{
+				"APP_ENV":               "production",
+				"DATABASE_URL":          "postgres://localhost/roadko",
+				"SESSION_SECRET":        "0123456789abcdef0123456789abcdef0123456789abcdef",
+				"PADDLE_WEBHOOK_SECRET": "pdl_ntfset_dev_only_webhook_secret_do_not_use_in_prod",
 			},
 		},
 	}

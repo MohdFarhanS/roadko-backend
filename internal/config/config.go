@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	defaultDevSessionSecret = "roadko-dev-only-session-secret-do-not-use-in-prod"
-	minSessionSecretLen     = 32
-	defaultSessionTTL       = 7 * 24 * time.Hour
-	defaultMagicLinkTTL     = 15 * time.Minute
+	defaultDevSessionSecret       = "roadko-dev-only-session-secret-do-not-use-in-prod"
+	defaultDevPaddleWebhookSecret = "pdl_ntfset_dev_only_webhook_secret_do_not_use_in_prod"
+	minSessionSecretLen           = 32
+	defaultSessionTTL             = 7 * 24 * time.Hour
+	defaultMagicLinkTTL           = 15 * time.Minute
 )
 
 // Config holds runtime configuration for the RoadKo API server.
@@ -52,6 +53,24 @@ type Config struct {
 	WorkerEnabled      bool
 	WorkerPollInterval time.Duration
 	WorkerConcurrency  int
+
+	PaddleEnv                 string
+	PaddleAPIKey              string
+	PaddleAPIBaseURL          string
+	PaddleWebhookSecret       string
+	PaddlePriceProMonthly     string
+	PaddlePriceProYearly      string
+	PaddlePriceGrowthMonthly  string
+	PaddlePriceGrowthYearly   string
+}
+
+// PaddleConfigured returns true when Paddle API key and all plan price IDs are configured for live/sandbox API calls.
+func (c Config) PaddleConfigured() bool {
+	return c.PaddleAPIKey != "" &&
+		c.PaddlePriceProMonthly != "" &&
+		c.PaddlePriceProYearly != "" &&
+		c.PaddlePriceGrowthMonthly != "" &&
+		c.PaddlePriceGrowthYearly != ""
 }
 
 // R2Configured returns true when all Cloudflare R2 S3 credentials and public URL are configured.
@@ -123,6 +142,18 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("config: invalid WORKER_CONCURRENCY: %w", err)
 	}
 
+	paddleEnv := strings.ToLower(getOrDefault("PADDLE_ENV", "sandbox"))
+	defaultPaddleBaseURL := "https://sandbox-api.paddle.com"
+	if paddleEnv == "production" {
+		defaultPaddleBaseURL = "https://api.paddle.com"
+	}
+	paddleAPIBaseURL := strings.TrimRight(getOrDefault("PADDLE_API_BASE_URL", defaultPaddleBaseURL), "/")
+
+	paddleWebhookSecret := getOrDefault("PADDLE_WEBHOOK_SECRET", "")
+	if paddleWebhookSecret == "" && appEnv != "production" {
+		paddleWebhookSecret = defaultDevPaddleWebhookSecret
+	}
+
 	cfg := Config{
 		AppEnv:             appEnv,
 		Port:               port,
@@ -156,6 +187,15 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		WorkerEnabled:      workerEnabled,
 		WorkerPollInterval: workerPollInterval,
 		WorkerConcurrency:  workerConcurrency,
+
+		PaddleEnv:                paddleEnv,
+		PaddleAPIKey:             getOrDefault("PADDLE_API_KEY", ""),
+		PaddleAPIBaseURL:         paddleAPIBaseURL,
+		PaddleWebhookSecret:      paddleWebhookSecret,
+		PaddlePriceProMonthly:    getOrDefault("PADDLE_PRICE_PRO_MONTHLY", ""),
+		PaddlePriceProYearly:     getOrDefault("PADDLE_PRICE_PRO_YEARLY", ""),
+		PaddlePriceGrowthMonthly: getOrDefault("PADDLE_PRICE_GROWTH_MONTHLY", ""),
+		PaddlePriceGrowthYearly:  getOrDefault("PADDLE_PRICE_GROWTH_YEARLY", ""),
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -214,6 +254,19 @@ func (c Config) Validate() error {
 	}
 	if c.WorkerConcurrency < 1 || c.WorkerConcurrency > 16 {
 		return fmt.Errorf("config: WORKER_CONCURRENCY must be between 1 and 16, got %d", c.WorkerConcurrency)
+	}
+	if c.PaddleEnv != "sandbox" && c.PaddleEnv != "production" {
+		return fmt.Errorf("config: PADDLE_ENV must be 'sandbox' or 'production', got %q", c.PaddleEnv)
+	}
+	parsedPaddleURL, err := url.Parse(c.PaddleAPIBaseURL)
+	if err != nil || (parsedPaddleURL.Scheme != "http" && parsedPaddleURL.Scheme != "https") || parsedPaddleURL.Host == "" {
+		return fmt.Errorf("config: PADDLE_API_BASE_URL must be a valid http/https URL, got %q", c.PaddleAPIBaseURL)
+	}
+	if c.AppEnv == "production" && c.PaddleWebhookSecret != "" {
+		lowerSecret := strings.ToLower(c.PaddleWebhookSecret)
+		if strings.HasPrefix(lowerSecret, "pdl_ntfset_dev_only") || strings.HasPrefix(lowerSecret, "change-me") {
+			return fmt.Errorf("config: PADDLE_WEBHOOK_SECRET must not use placeholder value in production")
+		}
 	}
 	return nil
 }

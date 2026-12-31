@@ -27,10 +27,12 @@ type RouterDeps struct {
 	ChangelogService   *service.ChangelogService
 	UploadService      *service.UploadService
 	UnsubscribeService *service.UnsubscribeService
+	BillingService     *service.BillingService
 	LocalUploadsDir    string
 	MagicLinkLimiter   *appmw.RateLimiter
 	PublicLimiter      *appmw.RateLimiter
 	AuthLimiter        *appmw.RateLimiter
+	WebhookLimiter     *appmw.RateLimiter
 }
 
 // NewRouter constructs the chi/v5 router with core middleware and /api/v1 routes.
@@ -63,6 +65,10 @@ func NewRouter(deps RouterDeps) chi.Router {
 	authLimiter := deps.AuthLimiter
 	if authLimiter == nil {
 		authLimiter = appmw.NewRateLimiter(120, time.Minute)
+	}
+	webhookLimiter := deps.WebhookLimiter
+	if webhookLimiter == nil {
+		webhookLimiter = appmw.NewRateLimiter(120, time.Minute)
 	}
 
 	healthHandler := NewHealthHandler(deps.DB)
@@ -122,7 +128,15 @@ func NewRouter(deps RouterDeps) chi.Router {
 			})
 		}
 
-		if deps.WorkspaceService != nil || deps.DomainService != nil || deps.PostService != nil || deps.ChangelogService != nil || deps.UploadService != nil {
+		if deps.BillingService != nil {
+			billingHandler := NewBillingHandler(deps.BillingService, deps.Logger)
+			r.Route("/webhooks", func(r chi.Router) {
+				r.Use(webhookLimiter.Middleware())
+				r.Post("/paddle", billingHandler.HandlePaddleWebhook)
+			})
+		}
+
+		if deps.WorkspaceService != nil || deps.DomainService != nil || deps.PostService != nil || deps.ChangelogService != nil || deps.UploadService != nil || deps.BillingService != nil {
 			r.Group(func(r chi.Router) {
 				r.Use(appmw.RequireAuth(deps.Tokens))
 				r.Use(authLimiter.UserOrIPMiddleware())
@@ -170,6 +184,11 @@ func NewRouter(deps RouterDeps) chi.Router {
 						r.Get("/changelogs/{cid}", clHandler.GetAdminDetail)
 						r.Patch("/changelogs/{cid}", clHandler.Update)
 						r.Delete("/changelogs/{cid}", clHandler.Delete)
+					}
+					if deps.BillingService != nil {
+						billingHandler := NewBillingHandler(deps.BillingService, deps.Logger)
+						r.Get("/billing", billingHandler.GetBilling)
+						r.Post("/billing/checkout", billingHandler.CreateCheckout)
 					}
 				})
 			})
